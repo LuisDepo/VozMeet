@@ -4,6 +4,7 @@ import PackageDescription
 let package = Package(
     name: "VMBench",
     platforms: [.macOS("27.0")],
+    products: [.executable(name: "vmbench", targets: ["VMBench"])],
     dependencies: [
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.6"),
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
