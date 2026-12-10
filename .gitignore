@@ -1,0 +1,20 @@
+# Compilación
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/xcuserdata/
+# Modelos y binarios pesados (viven en ~/Library/Application Support/VozMeet2/Models)
+*.mlmodelc/
+*.mlpackage/
+Models/
+# Audio y trabajo de medición
+Bench/work/
+*.wav
+*.mp4
+*.m4a
+# Secretos
+.env
+*.pem
+*.p12
+# macOS
+.DS_Store
