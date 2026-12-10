@@ -52,3 +52,13 @@ private func w(_ t: String, _ s: Double, conf: Float = 1) -> Word {
     #expect(data.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]))
     #expect(Zip.crc32(Data("123456789".utf8)) == 0xCBF43926)
 }
+
+@Test func languageGuardFlagsInventedEnglish() {
+    #expect(LanguageGuard.isForeign("He was the error of the newspaper.", expected: .es))
+    #expect(LanguageGuard.isForeign("Okay, thank you. Very much.", expected: .es))
+    #expect(LanguageGuard.isForeign("Oké, daar nog even", expected: .es))
+    #expect(!LanguageGuard.isForeign("Este es el borrador del acta de Consiliatura número 19", expected: .es))
+    #expect(!LanguageGuard.isForeign("Buenos días.", expected: .es))
+    #expect(!LanguageGuard.isForeign("Camilo.", expected: .es))
+    #expect(!LanguageGuard.isForeign("Okay,", expected: .es))
+}

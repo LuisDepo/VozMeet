@@ -136,6 +136,34 @@ public actor Pipeline {
             words.append(contentsOf: found)
         }
         words.sort { $0.start < $1.start }
+
+        // 5b. Idioma: Parakeet no se puede forzar a un idioma y en voz poco inteligible escribe
+        // frases de otro (inglés, portugués…). Cada tramo ajeno se vuelve a transcribir con 15 s de
+        // contexto centrado; si sigue sin ser del idioma elegido queda como [inaudible].
+        var foreign = LanguageGuard.foreignRuns(words, expected: options.language)
+        var fixedRuns = 0, inaudibleRuns = 0
+        while let run = foreign.popLast() {  // de atrás hacia adelante: los índices previos no cambian
+            let a0 = words[run.lowerBound].start, b0 = words[run.upperBound - 1].end
+            let mid = (a0 + b0) / 2
+            let half = max(7.5, (b0 - a0) / 2 + 2)
+            let a = max(0, Int((mid - half) * 16_000)), b = min(samples.count, Int((mid + half) * 16_000))
+            var st = TdtDecoderState.make()
+            let rr = try await asr.transcribe(Array(samples[a..<b]), decoderState: &st, language: lang)
+            var repl = Self.words(from: rr.tokenTimings ?? [], offset: Double(a) / 16_000)
+                .filter { $0.start >= a0 - 0.25 && $0.end <= b0 + 0.25 }
+            let text = repl.map(\.text).joined(separator: " ")
+            if repl.isEmpty || LanguageGuard.isForeign(text, expected: options.language)
+                || !LanguageGuard.foreignRuns(repl, expected: options.language).isEmpty {
+                repl = [Word(text: LanguageGuard.inaudible, start: a0, end: b0, confidence: 0,
+                             speaker: nil, alsoActive: [], recovered: false)]
+                inaudibleRuns += 1
+            } else {
+                for k in repl.indices { repl[k].recovered = words[run.lowerBound].recovered }
+                fixedRuns += 1
+            }
+            words.replaceSubrange(run, with: repl)
+        }
+        words.sort { $0.start < $1.start }
         timings.recover = Date().timeIntervalSince(t)
         let stillUncovered = Self.uncoveredSpeech(speech: speech, words: words, minGap: 4.0)
             .reduce(0) { $0 + $1.1 - $1.0 }
@@ -146,10 +174,9 @@ public actor Pipeline {
         // 6. Atribución palabra por palabra, intervenciones y limpieza
         progress(.finishing, 0)
         Attribution.assign(&words, turns: turns)
-        let (utts, repeatRatio) = Cleanup.clean(Attribution.utterances(words, language: options.language), vocab: options.vocabulary)
-        let unclear = utts.filter(\.unclear).count
-        if unclear > 0 {
-            warnings.append("\(unclear) intervenciones poco claras quedaron marcadas [poco claro] (el modelo las escribió en otro idioma). Revísalas con el audio.")
+        let (utts, repeatRatio) = Cleanup.clean(Attribution.utterances(words, language: options.language), vocab: options.vocabulary, language: options.language)
+        if fixedRuns + inaudibleRuns > 0 {
+            warnings.append("\(fixedRuns + inaudibleRuns) tramos salieron en otro idioma: \(fixedRuns) se corrigieron con más contexto y \(inaudibleRuns) quedaron como \(LanguageGuard.inaudible) (voz poco clara).")
         }
         if utts.count >= 20, repeatRatio > 0.2 {
             warnings.append("Posible transcripción defectuosa: \(Int(repeatRatio * 100))% de líneas repetidas antes de limpiar.")

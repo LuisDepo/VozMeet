@@ -55,7 +55,7 @@ public enum Attribution {
             out.append(Utterance(
                 speaker: c.spk, start: c.start, end: c.end,
                 text: c.words.map(\.text).joined(separator: " "), overlapWith: overlap,
-                unclear: Cleanup.looksWrongLanguage(c.words, expected: language)))
+                unclear: false))
         }
         for w in words {
             if let c = cur, c.spk == w.speaker, w.start - c.end < maxPause, w.end - c.start < maxLength {

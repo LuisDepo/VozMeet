@@ -38,7 +38,8 @@ public enum Cleanup {
     }
 
     /// Devuelve las intervenciones limpias y la proporción de repeticiones crudas.
-    public static func clean(_ utts: [Utterance], vocab: [String: String] = defaultVocabulary) -> ([Utterance], Double) {
+    public static func clean(_ utts: [Utterance], vocab: [String: String] = defaultVocabulary,
+                             language: TranscriptionLanguage = .es) -> ([Utterance], Double) {
         var repeats = 0
         for i in 1..<max(utts.count, 1) where i < utts.count {
             let a = norm(utts[i].text)
@@ -47,6 +48,10 @@ public enum Cleanup {
         var out: [Utterance] = []
         for var u in utts {
             u.text = applyVocabulary(u.text.trimmingCharacters(in: .whitespaces), vocab)
+            if LanguageGuard.isForeign(u.text, expected: language) { u.text = LanguageGuard.inaudible }
+            while u.text.contains("\(LanguageGuard.inaudible) \(LanguageGuard.inaudible)") {
+                u.text = u.text.replacingOccurrences(of: "\(LanguageGuard.inaudible) \(LanguageGuard.inaudible)", with: LanguageGuard.inaudible)
+            }
             let n = norm(u.text)
             if n.isEmpty { continue }  // solo puntuación
             if let last = out.last, last.speaker == u.speaker, norm(last.text) == n {

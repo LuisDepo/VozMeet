@@ -7,7 +7,7 @@ struct VMBench: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vmbench",
         abstract: "Medición de motores para VozMeet 2.0 (Etapa 1).",
-        subcommands: [Models.self, PrepareCmd.self, CompareCmd.self, ScoreCmd.self]
+        subcommands: [Models.self, PrepareCmd.self, CompareCmd.self, ScoreCmd.self, LangCheckCmd.self]
     )
 }
 
@@ -96,5 +96,15 @@ struct ScoreCmd: AsyncParsableCommand {
         if reference == "referencia.txt" {
             try md.write(to: outURL.appendingPathComponent("resultados.md"), atomically: true, encoding: .utf8)
         }
+    }
+}
+
+struct LangCheckCmd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "langcheck", abstract: "Compara motores en los tramos marcados [poco claro].")
+    @Option(help: "Archivo del informe.") var out: String
+    @Argument(help: "IDs de resultados del motor.") var ids: [String]
+    func run() async throws {
+        try await LangCheck.run(resultIDs: ids, report: URL(fileURLWithPath: (out as NSString).expandingTildeInPath))
     }
 }
