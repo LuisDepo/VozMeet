@@ -25,20 +25,20 @@ public enum TolerantAudioDecoder {
     public static func decode(_ url: URL) async throws -> DecodedAudio {
         let asset = AVURLAsset(url: url)
         guard let track = try await asset.loadTracks(withMediaType: .audio).first else {
-            throw BenchError.message("El archivo no tiene pista de audio: \(url.lastPathComponent)")
+            throw VMError.message("El archivo no tiene pista de audio: \(url.lastPathComponent)")
         }
         let declared = try await asset.load(.duration).seconds
         guard let fd = try await track.load(.formatDescriptions).first,
               let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(fd)
-        else { throw BenchError.message("Formato de audio desconocido") }
+        else { throw VMError.message("Formato de audio desconocido") }
         var asbd = asbdPtr.pointee
         guard let inFmt = AVAudioFormat(streamDescription: &asbd) else {
-            throw BenchError.message("Formato de audio no soportado")
+            throw VMError.message("Formato de audio no soportado")
         }
         let outFmt = AVAudioFormat(
             commonFormat: .pcmFormatFloat32, sampleRate: targetRate, channels: 1, interleaved: false)!
         guard let converter = AVAudioConverter(from: inFmt, to: outFmt) else {
-            throw BenchError.message("No se pudo crear el conversor de audio")
+            throw VMError.message("No se pudo crear el conversor de audio")
         }
         var cookieSize = 0
         if let cookie = CMAudioFormatDescriptionGetMagicCookie(fd, sizeOut: &cookieSize), cookieSize > 0 {
@@ -50,7 +50,7 @@ public enum TolerantAudioDecoder {
         output.alwaysCopiesSampleData = false
         reader.add(output)
         guard reader.startReading() else {
-            throw BenchError.message("No se pudo leer: \(reader.error?.localizedDescription ?? "?")")
+            throw VMError.message("No se pudo leer: \(reader.error?.localizedDescription ?? "?")")
         }
 
         let ratio = targetRate / inFmt.sampleRate
@@ -161,7 +161,7 @@ public enum TolerantAudioDecoder {
     }
 }
 
-public enum BenchError: Error, CustomStringConvertible {
+public enum VMError: Error, CustomStringConvertible {
     case message(String)
     public var description: String { if case .message(let m) = self { return m }; return "" }
 }

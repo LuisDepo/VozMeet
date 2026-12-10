@@ -1,5 +1,6 @@
 import FluidAudio
 import Foundation
+import VozMeetCore
 
 /// Etapa 1, pasos 3–4: diarizar la grabación completa, elegir los 10 min con más superposición
 /// y generar el borrador (Parakeet Ultra + asignación palabra por palabra) para que Luijorge lo corrija.
@@ -48,7 +49,7 @@ public enum Prepare {
 
         let total = max(audio.goodPackets + audio.badPackets, 1)
         guard Double(audio.badPackets) / Double(total) < 0.01 else {
-            throw BenchError.message("Demasiados paquetes dañados (\(audio.badPackets) de \(total)): archivo inservible o error del lector.")
+            throw VMError.message("Demasiados paquetes dañados (\(audio.badPackets) de \(total)): archivo inservible o error del lector.")
         }
 
         // 2. Diarización completa (Community-1, VBx, conserva superposición).
