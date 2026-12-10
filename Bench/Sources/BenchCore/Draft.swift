@@ -16,7 +16,9 @@ public enum Draft {
             let startsWord = tok.hasPrefix("▁") || tok.hasPrefix(" ")
             let clean = tok.replacingOccurrences(of: "▁", with: "").trimmingCharacters(in: .whitespaces)
             if clean.isEmpty { continue }
-            if startsWord || out.isEmpty {
+            // La normalización de números puede emitir "20" sin "▁" tras una palabra ("en20"): separarlos.
+            let digitAfterLetter = clean.first?.isNumber == true && out.last?.text.last?.isLetter == true
+            if startsWord || out.isEmpty || digitAfterLetter {
                 out.append(TimedWord(text: clean, start: s, end: e, speaker: "?", overlapped: false))
             } else {
                 let last = out.removeLast()

@@ -46,6 +46,11 @@ public enum Prepare {
         log(String(format: "  audio: %@ reales de %@ declarados, %d paquetes dañados (%.1f s)",
                    Draft.hms(audio.seconds), Draft.hms(audio.declaredSeconds), audio.badPackets, decodeTime))
 
+        let total = max(audio.goodPackets + audio.badPackets, 1)
+        guard Double(audio.badPackets) / Double(total) < 0.01 else {
+            throw BenchError.message("Demasiados paquetes dañados (\(audio.badPackets) de \(total)): archivo inservible o error del lector.")
+        }
+
         // 2. Diarización completa (Community-1, VBx, conserva superposición).
         t0 = Date()
         let diarizer = OfflineDiarizerManager()

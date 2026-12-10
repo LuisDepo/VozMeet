@@ -74,8 +74,9 @@ public enum TolerantAudioDecoder {
             while let sb = output.copyNextSampleBuffer() {
                 guard let block = CMSampleBufferGetDataBuffer(sb) else { continue }
                 var descs: UnsafePointer<AudioStreamPacketDescription>?
-                var count = 0
-                CMSampleBufferGetAudioStreamPacketDescriptionsPtr(sb, packetDescriptionsPointerOut: &descs, sizeOut: &count)
+                var descBytes = 0  // sizeOut va en BYTES, no en número de descriptores.
+                CMSampleBufferGetAudioStreamPacketDescriptionsPtr(sb, packetDescriptionsPointerOut: &descs, sizeOut: &descBytes)
+                let count = descBytes / MemoryLayout<AudioStreamPacketDescription>.stride
                 guard let descs, count > 0 else { continue }
                 for i in 0..<count {
                     let d = descs[i]
