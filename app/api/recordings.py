@@ -198,7 +198,18 @@ def _identify_speakers_impl(recording_id: int, payload: IdentifyPayload):
             (recording_id,),
         )
 
-    return {"ok": True, "recording_id": recording_id}
+    # If the queue auto-saved this transcript, re-save it now with the
+    # confirmed names (same file, same folder, same format).
+    saved_path = None
+    try:
+        from app.api.export import resave_output
+        saved_path = resave_output(recording_id)
+        from app.core import queue_worker
+        queue_worker.mark_identified(recording_id, saved_path)
+    except Exception:
+        log.exception("[%d] Could not re-save output file after identify", recording_id)
+
+    return {"ok": True, "recording_id": recording_id, "output_path": saved_path}
 
 
 @router.post("/recordings/{recording_id}/resume")

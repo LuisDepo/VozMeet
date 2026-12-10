@@ -13,12 +13,21 @@ def _get_pipeline():
                 "Agrega HF_TOKEN=tu_token al archivo .env"
             )
         try:
+            import inspect
+            from app.core.audio_compat import apply as _compat
+            _compat()  # must run before importing pyannote (torchaudio 2.9+)
             import torch
             from pyannote.audio import Pipeline
-            _pipeline = Pipeline.from_pretrained(
-                PYANNOTE_MODEL,
-                token=HF_TOKEN,
-            )
+            # pyannote 3.x uses `use_auth_token`; 4.x renamed it to `token`.
+            params = inspect.signature(Pipeline.from_pretrained).parameters
+            auth_kw = "token" if "token" in params else "use_auth_token"
+            from app.core.audio_compat import trusted_torch_load
+            with trusted_torch_load():  # torch 2.6+ weights_only default
+                _pipeline = Pipeline.from_pretrained(PYANNOTE_MODEL, **{auth_kw: HF_TOKEN})
+            if _pipeline is None:
+                # from_pretrained returns None (instead of raising) when the
+                # gated model's terms haven't been accepted.
+                raise RuntimeError("403 gated: pyannote devolvió None")
             # Use Apple Silicon GPU (MPS) if available — 3-5x faster than CPU.
             # Skip it when mps_disabled() is set (some M1 configs SIGABRT in Metal);
             # CPU diarization is reliable everywhere.
@@ -55,9 +64,11 @@ def _get_pipeline():
 
 def diarize(audio_path: str | Path) -> list[dict]:
     pipe = _get_pipeline()
-    audio_path = str(audio_path)
-
-    result = pipe(audio_path)
+    from app.core.audio_compat import load_wav_tensor
+    # Pass the waveform in memory: avoids torchaudio.load/info (broken without
+    # torchcodec on torchaudio 2.9+) and a second full read of the file.
+    waveform, sr = load_wav_tensor(str(audio_path))
+    result = pipe({"waveform": waveform, "sample_rate": sr})
 
     # pyannote >= 3.3 returns DiarizeOutput with .speaker_diarization (Annotation)
     # older versions return Annotation directly

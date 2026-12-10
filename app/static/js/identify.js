@@ -94,7 +94,7 @@ const Identify = (() => {
             <input type="text" class="identity-input"
               id="identity-input-${spk.raw_label}"
               placeholder="Buscar o escribir nombre..."
-              autocomplete="off"
+              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
               aria-label="Nombre del hablante"
               oninput="Identify.onSearch('${spk.raw_label}', this.value)"
               onkeydown="Identify.onKeyDown(event, '${spk.raw_label}')">
@@ -116,16 +116,23 @@ const Identify = (() => {
       return;
     }
 
-    const q = query.toLowerCase();
-    const matches = knownSpeakers.filter(s =>
-      s.display_name.toLowerCase().includes(q)
-    );
+    // Accent-insensitive match ("Gomez" finds "Gómez"); names starting with
+    // the text go first.
+    const fold = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const q = fold(query.trim());
+    const matches = knownSpeakers
+      .filter(s => fold(s.display_name).includes(q))
+      .sort((a, b) => (fold(b.display_name).startsWith(q) ? 1 : 0) - (fold(a.display_name).startsWith(q) ? 1 : 0)
+                      || a.display_name.localeCompare(b.display_name, 'es'));
 
     dropdown.innerHTML = '';
-    matches.slice(0, 8).forEach(s => {
+    matches.slice(0, 8).forEach((s, i) => {
       const item = document.createElement('div');
-      item.className = 'identity-dropdown-item';
-      item.textContent = s.display_name;
+      item.className = 'identity-dropdown-item' + (i === 0 ? ' highlighted' : '');
+      item.innerHTML = `<span class="idd-avatar">${escHtml(s.display_name.charAt(0).toUpperCase())}</span>` +
+                       `<span>${highlight(s.display_name, q)}</span>`;
+      item.dataset.speakerId = s.id;
+      item.dataset.name = s.display_name;
       item.addEventListener('mousedown', (e) => {
         e.preventDefault();
         selectSpeaker(rawLabel, s.id, s.display_name);
@@ -133,26 +140,57 @@ const Identify = (() => {
       dropdown.appendChild(item);
     });
 
-    const newItem = document.createElement('div');
-    newItem.className = 'identity-dropdown-item new-profile';
-    newItem.textContent = `➕ Crear perfil "${query.trim()}"`;
-    newItem.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      selectSpeaker(rawLabel, null, query.trim());
-    });
-    dropdown.appendChild(newItem);
+    const exact = matches.some(s => fold(s.display_name) === q);
+    if (!exact) {
+      const newItem = document.createElement('div');
+      newItem.className = 'identity-dropdown-item new-profile' + (matches.length ? '' : ' highlighted');
+      newItem.textContent = `➕ Crear perfil nuevo "${query.trim()}"`;
+      newItem.dataset.name = query.trim();
+      newItem.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        selectSpeaker(rawLabel, null, query.trim());
+      });
+      dropdown.appendChild(newItem);
+    }
 
     dropdown.classList.remove('hidden');
   }
 
+  function highlight(name, foldedQuery) {
+    const fold = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const i = fold(name).indexOf(foldedQuery);
+    if (i < 0 || !foldedQuery) return escHtml(name);
+    return escHtml(name.slice(0, i)) + '<strong>' + escHtml(name.slice(i, i + foldedQuery.length)) +
+           '</strong>' + escHtml(name.slice(i + foldedQuery.length));
+  }
+
   function onKeyDown(event, rawLabel) {
+    const dropdown = document.getElementById(`dropdown-${rawLabel}`);
+    const items = [...dropdown.querySelectorAll('.identity-dropdown-item')];
+    const open = !dropdown.classList.contains('hidden') && items.length;
+    let idx = items.findIndex(el => el.classList.contains('highlighted'));
+
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && open) {
+      event.preventDefault();
+      idx = event.key === 'ArrowDown' ? Math.min(idx + 1, items.length - 1) : Math.max(idx - 1, 0);
+      items.forEach((el, i) => el.classList.toggle('highlighted', i === idx));
+      if (items[idx].scrollIntoView) items[idx].scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (event.key === 'Enter') {
-      const input = document.getElementById(`identity-input-${rawLabel}`);
-      const val = input.value.trim();
+      event.preventDefault();
+      // Enter picks the highlighted option (an existing profile when there is
+      // one) instead of always creating a new profile from the typed text.
+      if (open && idx >= 0) {
+        const el = items[idx];
+        selectSpeaker(rawLabel, el.dataset.speakerId ? Number(el.dataset.speakerId) : null, el.dataset.name);
+        return;
+      }
+      const val = document.getElementById(`identity-input-${rawLabel}`).value.trim();
       if (val) selectSpeaker(rawLabel, null, val);
     }
     if (event.key === 'Escape') {
-      document.getElementById(`dropdown-${rawLabel}`).classList.add('hidden');
+      dropdown.classList.add('hidden');
     }
   }
 
@@ -195,7 +233,7 @@ const Identify = (() => {
           <input type="text" class="identity-input"
             id="identity-input-${rawLabel}"
             placeholder="Buscar o escribir nombre..."
-            autocomplete="off"
+            autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
             aria-label="Nombre del hablante"
             oninput="Identify.onSearch('${rawLabel}', this.value)"
             onkeydown="Identify.onKeyDown(event, '${rawLabel}')">
@@ -264,7 +302,11 @@ const Identify = (() => {
         assignments[spk.raw_label] || { raw_label: spk.raw_label, speaker_id: null, display_name: null }
       );
       const payload = { assignments: allAssignments };
-      await API.identifySpeakers(recordingId, payload);
+      const res = await API.identifySpeakers(recordingId, payload);
+      if (res && res.output_path) {
+        showToast('Archivo actualizado con los nombres: ' + res.output_path.split('/').pop(), 'success', 5000);
+      }
+      if (typeof Queue !== 'undefined') Queue.refresh();
       onDoneCb(recordingId);
     } catch (err) {
       showToast('Error al generar transcripción: ' + err.message, 'error');

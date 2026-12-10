@@ -62,7 +62,7 @@ def run_pipeline(recording_id: int, file_path: str):
     t.start()
 
 
-def _pipeline_worker(recording_id: int, file_path: str):
+def _pipeline_worker(recording_id: int, file_path: str, heavy: "HeavySession | None" = None):
     start_time = time.time()
     try:
         with get_db() as conn:
@@ -70,7 +70,7 @@ def _pipeline_worker(recording_id: int, file_path: str):
                 "UPDATE recordings SET last_started_at=CURRENT_TIMESTAMP WHERE id=?",
                 (recording_id,),
             )
-        _execute_pipeline(recording_id, file_path)
+        _execute_pipeline(recording_id, file_path, heavy)
     except Exception as e:
         elapsed = time.time() - start_time
         full_error = traceback.format_exc()
@@ -94,7 +94,7 @@ def _pipeline_worker(recording_id: int, file_path: str):
             )
 
 
-def _execute_pipeline(recording_id: int, file_path: str):
+def _execute_pipeline(recording_id: int, file_path: str, heavy: "HeavySession | None" = None):
     from app.core.audio_extractor import extract_audio
     from app.core.transcriber import is_loaded as whisper_is_loaded
     from app.core.embedder import get_embedding, extract_sample
@@ -105,6 +105,13 @@ def _execute_pipeline(recording_id: int, file_path: str):
     # ── Read current DB state for checkpointing ───────────────────────────────
     with get_db() as conn:
         rec = conn.execute("SELECT * FROM recordings WHERE id=?", (recording_id,)).fetchone()
+
+    from app import settings as app_settings
+    from app.config import TRANSCRIBE_LANGUAGES
+    language = (rec["transcribe_language"] if "transcribe_language" in rec.keys() else None) \
+        or app_settings.load().get("language") or "es"
+    if language not in TRANSCRIBE_LANGUAGES:
+        language = "es"
 
     existing_wav = rec["processed_path"]
     existing_duration = rec["duration_seconds"]
@@ -151,9 +158,14 @@ def _execute_pipeline(recording_id: int, file_path: str):
                 f"{int(frac * 100)}% · {_fmt_duration(frac * duration)} / {_fmt_duration(duration)}")
 
     try:
-        transcript_result, diarization_segments = _run_heavy_stage(
-            recording_id, wav_path, _transcription_progress, duration,
-            cpu_only=False, no_diarize=False)
+        if heavy is not None:
+            # Queue mode: models stay loaded across recordings.
+            transcript_result, diarization_segments = heavy.run(
+                recording_id, wav_path, _transcription_progress, duration, language)
+        else:
+            transcript_result, diarization_segments = _run_heavy_stage(
+                recording_id, wav_path, _transcription_progress, duration, language=language,
+                cpu_only=False, no_diarize=False)
     except _AcceleratorCrash as crash:
         log.error("[%d] Heavy stage crashed (rc=%s) — disabling Metal accelerators, "
                   "retrying on CPU.\n%s", recording_id, crash.returncode, crash.tail)
@@ -162,7 +174,7 @@ def _execute_pipeline(recording_id: int, file_path: str):
                 "Reintentando en modo CPU (compatible con cualquier Mac)...")
         try:
             transcript_result, diarization_segments = _run_heavy_stage(
-                recording_id, wav_path, _transcription_progress, duration,
+                recording_id, wav_path, _transcription_progress, duration, language=language,
                 cpu_only=True, no_diarize=False)
         except _AcceleratorCrash as crash2:
             # Both metal and CPU attempts crashed (likely torch broken on this machine).
@@ -173,10 +185,17 @@ def _execute_pipeline(recording_id: int, file_path: str):
             _notify(recording_id, 10, "Procesando audio",
                     "Transcribiendo sin separación de voces (modo de compatibilidad)...")
             transcript_result, diarization_segments = _run_heavy_stage(
-                recording_id, wav_path, _transcription_progress, duration,
+                recording_id, wav_path, _transcription_progress, duration, language=language,
                 cpu_only=True, no_diarize=True)
 
     transcript_segments = transcript_result["segments"]
+    quality = transcript_result.get("quality") or {}
+    log.info("[%d] Transcript quality: %s", recording_id, quality)
+    with get_db() as conn:
+        conn.execute("UPDATE recordings SET quality_warning=? WHERE id=?",
+                     (quality.get("warning"), recording_id))
+    if quality.get("warning"):
+        _notify(recording_id, 66, "Advertencia", quality["warning"])
     language = transcript_result["language"]
     language_display = transcript_result["language_display"]
     log.info("[%d] Transcription done: %d segments, lang=%s", recording_id, len(transcript_segments), language)
@@ -316,6 +335,12 @@ def _execute_pipeline(recording_id: int, file_path: str):
             (recording_id,),
         )
 
+    try:
+        from app.core.audio_compat import load_wav_tensor
+        load_wav_tensor.cache_clear()  # free the WAV held for embeddings
+    except Exception:
+        pass
+
     _pipeline_results[recording_id] = {
         "suggestions": suggestions,
         "speaker_time": speaker_time,
@@ -350,7 +375,8 @@ def _disable_accelerators():
 
 
 def _run_heavy_stage(recording_id: int, wav_path: str, progress_cb,
-                     duration: float, cpu_only: bool, no_diarize: bool = False):
+                     duration: float, cpu_only: bool, no_diarize: bool = False,
+                     language: str | None = None):
     """Run transcription + diarization in app.core.heavy_worker as a subprocess.
 
     Streams 'PROGRESS <frac>' lines back to progress_cb and returns
@@ -382,6 +408,8 @@ def _run_heavy_stage(recording_id: int, wav_path: str, progress_cb,
     cmd = [sys.executable, "-m", "app.core.heavy_worker", str(wav_path), str(out_json)]
     if no_diarize:
         cmd.append("--no-diarize")
+    if language:
+        cmd += ["--lang", language]
 
     proc = subprocess.Popen(
         cmd,
@@ -431,15 +459,7 @@ def _run_heavy_stage(recording_id: int, wav_path: str, progress_cb,
             "El procesamiento excedió el tiempo máximo y se detuvo.\n" + tail_text)
 
     if rc == 0 and out_json.exists():
-        try:
-            with open(out_json) as f:
-                data = json.load(f)
-        except Exception as e:
-            out_json.unlink(missing_ok=True)
-            raise RuntimeError("Resultado del procesamiento ilegible: %s\n%s"
-                               % (e, tail_text))
-        out_json.unlink(missing_ok=True)
-        return data["transcript"], data["diarization"]
+        return _load_heavy_result(recording_id, out_json, tail_text)
 
     out_json.unlink(missing_ok=True)
     # Negative rc = killed by signal; >128 = shell-style signal exit (128+sig).
@@ -450,6 +470,138 @@ def _run_heavy_stage(recording_id: int, wav_path: str, progress_cb,
         # with a clear message instead of silently returning nothing.
         raise RuntimeError("El procesamiento terminó sin resultado.\n" + tail_text)
     raise RuntimeError("Fallo en transcripción/diarización:\n" + tail_text)
+
+
+def _load_heavy_result(recording_id: int, out_json: Path, tail_text: str):
+    import json
+    try:
+        with open(out_json) as f:
+            data = json.load(f)
+    except Exception as e:
+        out_json.unlink(missing_ok=True)
+        raise RuntimeError("Resultado del procesamiento ilegible: %s\n%s"
+                           % (e, tail_text))
+    out_json.unlink(missing_ok=True)
+    if data.get("diarization_error"):
+        # Previously swallowed: the worker exited 0, so this never reached
+        # vozmeet.log and the run silently became single-speaker.
+        log.error("[%d] Diarization failed (transcript kept):\n%s\n%s",
+                  recording_id, data["diarization_error"], tail_text)
+        _notify(recording_id, 65, "Advertencia",
+                "No se pudieron separar las voces: "
+                + str(data["diarization_error"])[:300])
+    return data["transcript"], data["diarization"]
+
+
+class HeavySession:
+    """One persistent heavy_worker process (Whisper + pyannote kept loaded)
+    shared by every recording of a queue run. Created lazily; close() when
+    the queue is empty to give the memory back."""
+
+    def __init__(self):
+        self._proc = None
+        self._lock = threading.Lock()
+
+    def _start(self):
+        import os
+        import sys
+        import subprocess
+        from app.config import INSTALL_DIR
+        env = dict(os.environ)
+        env["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+        env["PYTHONPATH"] = str(INSTALL_DIR) + os.pathsep + env.get("PYTHONPATH", "")
+        self._proc = subprocess.Popen(
+            [sys.executable, "-m", "app.core.heavy_worker", "--serve"],
+            cwd=str(INSTALL_DIR), env=env,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, bufsize=1,
+        )
+        log.info("Persistent heavy worker started (pid %s)", self._proc.pid)
+
+    def run(self, recording_id: int, wav_path: str, progress_cb, duration: float,
+            language: str | None = None):
+        import json
+        import tempfile
+        with self._lock:
+            if self._proc is None or self._proc.poll() is not None:
+                self._start()
+            proc = self._proc
+            out_json = Path(tempfile.gettempdir()) / f"vozmeet_heavy_{recording_id}.json"
+            out_json.unlink(missing_ok=True)
+
+            # Same generous watchdog as the one-shot path.
+            limit = max(1800.0, float(duration or 0) * 8.0)
+            timed_out = {"flag": False}
+
+            def _kill():
+                timed_out["flag"] = True
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            timer = threading.Timer(limit, _kill)
+            timer.daemon = True
+            timer.start()
+
+            tail: list[str] = []
+            job_rc = None
+            try:
+                proc.stdin.write(json.dumps({"wav": str(wav_path), "out": str(out_json),
+                                             "language": language}) + "\n")
+                proc.stdin.flush()
+                for line in proc.stdout:
+                    line = line.rstrip("\n")
+                    if line.startswith("PROGRESS "):
+                        try:
+                            progress_cb(float(line.split()[1]))
+                        except Exception:
+                            pass
+                    elif line.startswith("STAGE "):
+                        _notify(recording_id, 65, "Procesando audio", line[6:])
+                    elif line.startswith("JOBDONE "):
+                        job_rc = int(line.split()[1])
+                        break
+                    elif line and line != "READY":
+                        tail.append(line)
+                        if len(tail) > 40:
+                            tail.pop(0)
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                timer.cancel()
+            tail_text = "\n".join(tail[-30:])
+
+            if timed_out["flag"]:
+                self._proc = None
+                out_json.unlink(missing_ok=True)
+                raise RuntimeError(
+                    "El procesamiento excedió el tiempo máximo y se detuvo.\n" + tail_text)
+            if job_rc is None:
+                # Worker died mid-job (native crash) — same handling as one-shot.
+                rc = proc.wait()
+                self._proc = None
+                out_json.unlink(missing_ok=True)
+                if rc < 0 or rc > 128:
+                    raise _AcceleratorCrash(rc, tail_text)
+                raise RuntimeError("Fallo en transcripción/diarización:\n" + tail_text)
+            if job_rc == 0 and out_json.exists():
+                return _load_heavy_result(recording_id, out_json, tail_text)
+            out_json.unlink(missing_ok=True)
+            raise RuntimeError("Fallo en transcripción/diarización:\n" + tail_text)
+
+    def close(self):
+        with self._lock:
+            proc, self._proc = self._proc, None
+        if proc and proc.poll() is None:
+            try:
+                proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=15)
+            except Exception:
+                proc.kill()
+            log.info("Persistent heavy worker stopped")
 
 
 def _fmt_duration(seconds: float) -> str:

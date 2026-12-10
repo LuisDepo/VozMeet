@@ -92,6 +92,13 @@ def _migrate(conn: sqlite3.Connection):
         ("recordings", "pipeline_stage", "TEXT DEFAULT NULL"),
         ("recordings", "total_processing_seconds", "REAL DEFAULT 0"),
         ("recordings", "last_started_at", "TIMESTAMP DEFAULT NULL"),
+        # v1.7: where the auto-saved transcript went (queue / output folder)
+        ("recordings", "output_dir", "TEXT DEFAULT NULL"),
+        ("recordings", "output_path", "TEXT DEFAULT NULL"),
+        ("recordings", "output_format", "TEXT DEFAULT NULL"),
+        # v1.8: chosen transcription language + post-transcription quality flag
+        ("recordings", "transcribe_language", "TEXT DEFAULT NULL"),
+        ("recordings", "quality_warning", "TEXT DEFAULT NULL"),
     ]
     for table, col, definition in migrations:
         try:

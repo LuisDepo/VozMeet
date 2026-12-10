@@ -22,9 +22,13 @@ os.environ["PATH"] = os.pathsep.join(
 )
 
 # Always load .env from ~/VozMeet/.env so it works both in dev and as a bundled .app
+# then fall back to the install dir's .env (where the installer puts it).
 _env_path = Path.home() / "VozMeet" / ".env"
+_install_env = Path(__file__).resolve().parent.parent / ".env"
 if _env_path.exists():
     load_dotenv(dotenv_path=_env_path)
+elif _install_env.exists():
+    load_dotenv(dotenv_path=_install_env)
 else:
     load_dotenv()
 
@@ -64,7 +68,21 @@ DB_PATH = DATA_DIR / "vozmeet.db"
 WHISPER_MODEL = "medium"
 WHISPER_COMPUTE_TYPE = "int8"
 WHISPER_DEVICE = "auto"
-MLX_WHISPER_REPO = "mlx-community/whisper-medium-mlx"
+# v1.8: large-v3-turbo — more accurate in Spanish than medium at similar speed.
+MLX_WHISPER_REPO = "mlx-community/whisper-large-v3-turbo"
+# Transcription language: fixed by default (auto-detect on the first 30 s once
+# picked Welsh for a whole Spanish meeting). User can switch to English.
+TRANSCRIBE_LANGUAGES = {"es": "Español", "en": "Inglés"}
+DEFAULT_TRANSCRIBE_LANGUAGE = "es"
+# First-window hint for Whisper + deterministic spelling fixes applied after.
+TRANSCRIBE_PROMPT = {
+    "es": "Reunión de la Consiliatura de la Universidad Piloto de Colombia.",
+    "en": None,
+}
+VOCAB_FIXES = {  # regex (case-insensitive, whole word) → correct spelling
+    r"conciliatura": "Consiliatura",
+    r"consiliatura": "Consiliatura",
+}
 
 PYANNOTE_MODEL = "pyannote/speaker-diarization-3.1"
 HF_TOKEN = os.getenv("HF_TOKEN", "")
@@ -74,7 +92,8 @@ SPEECHBRAIN_MODEL = "speechbrain/spkrec-ecapa-voxceleb"
 SIMILARITY_THRESHOLD = 0.75
 AUTO_CONFIRM_THRESHOLD = 0.85
 
-MAX_FILE_SIZE_MB = 500
+MAX_FILE_SIZE_MB = 1000
+MAX_QUEUE_ITEMS = 12
 MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 SAMPLE_DURATION_SECONDS = 8
 MIN_AUDIO_DURATION_SECONDS = 10

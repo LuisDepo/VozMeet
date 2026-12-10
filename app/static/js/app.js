@@ -1,5 +1,5 @@
 // ─── View router ──────────────────────────────────────────────────────────────
-const VIEWS = ['upload', 'processing', 'identify', 'transcript', 'history', 'profiles'];
+const VIEWS = ['queue', 'upload', 'processing', 'identify', 'transcript', 'history', 'profiles'];
 
 function showView(name) {
   VIEWS.forEach(v => {
@@ -107,7 +107,9 @@ function buildHistoryRow(rec) {
     processing:  '<span class="badge badge-blue">Procesando</span>',
     error:       '<span class="badge badge-red">Error</span>',
     identifying: '<span class="badge badge-orange">Identificando</span>',
-    uploaded:    '<span class="badge badge-gray">Subido</span>',
+    uploaded:    Queue.inQueue(rec.id)
+                   ? '<span class="badge badge-blue">En cola</span>'
+                   : '<span class="badge badge-gray">Pendiente</span>',
     interrupted: '<span class="badge badge-orange">Detenido</span>',
   }[rec.status] || `<span class="badge badge-gray">${rec.status}</span>`;
 
@@ -148,8 +150,14 @@ function buildHistoryRow(rec) {
       ${rec.status === 'error'
         ? `<button class="btn btn-sm btn-secondary" onclick="showErrorDetail(${rec.id})" aria-label="Ver error">Ver error</button>`
         : ''}
-      ${rec.status === 'interrupted'
-        ? `<button class="btn btn-sm btn-primary" onclick="resumeRecording(${rec.id}, '${escHtml(rec.filename)}')" aria-label="Reanudar">Reanudar</button>`
+      ${rec.status === 'interrupted' || (rec.status === 'uploaded' && !Queue.inQueue(rec.id))
+        ? `<button class="btn btn-sm btn-primary" onclick="resumeRecording(${rec.id}, '${escHtml(rec.filename).replace(/'/g, '&#39;')}')" aria-label="Procesar">${rec.status === 'uploaded' ? 'Procesar' : 'Reanudar'}</button>`
+        : ''}
+      ${Queue.inQueue(rec.id)
+        ? `<button class="btn btn-sm btn-primary" onclick="showView('queue'); Queue.refresh();" aria-label="Ver progreso">Ver progreso</button>`
+        : ''}
+      ${!Queue.inQueue(rec.id) && ['done', 'error', 'identifying'].includes(rec.status)
+        ? `<button class="btn btn-sm btn-secondary" onclick="reprocessRecording(${rec.id})" aria-label="Volver a transcribir">Reprocesar</button>`
         : ''}
       <button class="btn btn-sm btn-danger" onclick="deleteRecording(${rec.id})" aria-label="Eliminar">🗑</button>
     </div>`;
@@ -219,6 +227,18 @@ async function resumeRecording(id, filename) {
     );
   } catch (err) {
     showToast('Error al reanudar: ' + err.message, 'error');
+  }
+}
+
+async function reprocessRecording(id) {
+  if (!confirm('¿Volver a transcribir esta grabación?\n\nSe reemplazará el archivo guardado en la carpeta de salida y habrá que confirmar de nuevo las voces que la app no reconozca sola.')) return;
+  try {
+    const res = await API.queueReprocess([id]);
+    if (res.errors && res.errors.length) showToast(res.errors.join(' '), 'error', 6000);
+    await Queue.refresh();
+    showView('queue');
+  } catch (err) {
+    showToast('No se pudo reprocesar: ' + err.message, 'error', 6000);
   }
 }
 
@@ -379,32 +399,15 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       const view = btn.dataset.view;
       showView(view);
-      if (view === 'history') loadHistory();
+      if (view === 'history') Queue.refresh().finally(loadHistory);
+      if (view === 'queue') Queue.refresh();
       if (view === 'profiles') loadProfiles();
     });
   });
 
-  // Upload flow
-  Upload.init((recordingId, filename) => {
-    showView('processing');
-    Process.start(recordingId, filename,
-      (recId) => {
-        showView('identify');
-        Identify.load(recId, (id) => {
-          showView('transcript');
-          Transcript.load(id);
-        });
-      },
-      (errMsg, recId) => {
-        const t = showToast('❌ Error: ' + errMsg + ' — revisa el log para más detalles.', 'error', 0);
-        t.style.cursor = 'pointer';
-        t.style.maxWidth = '400px';
-        if (recId) t.onclick = () => { showErrorDetail(recId); t.remove(); };
-        showView('upload');
-        loadHistory();
-      }
-    );
-  });
+  // Upload + queue (v1.7)
+  Queue.init();
+  Upload.init();
 
   // Generate transcript button
   document.getElementById('generate-transcript-btn').addEventListener('click', () => {
@@ -415,9 +418,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('transcript-search').addEventListener('input', () => Transcript.onSearch());
   document.getElementById('speaker-filter').addEventListener('change', () => Transcript.onFilter());
 
-  // Update button
-  const updateBtn = document.getElementById('update-btn');
-  if (updateBtn) updateBtn.addEventListener('click', checkForUpdate);
+  // v1.7: in-app updater disabled (button removed).
 
   // Load and display version
   fetch('/api/version').then(r => r.json()).then(d => {
@@ -425,6 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (el) el.textContent = `v${d.version}`;
   }).catch(() => {});
 
-  // Start on upload view
+  // Start on upload view — or on "En proceso" if a queue is running.
   showView('upload');
+  Queue.refresh().then(() => { if (Queue.activeCount()) showView('queue'); });
 });

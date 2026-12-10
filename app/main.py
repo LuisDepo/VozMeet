@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
 from app.database.db import init_db
-from app.api import upload, process, speakers, recordings, export, logs, update, summary
+from app.api import upload, process, speakers, recordings, export, logs, summary, queue
 from app.config import VOICE_SAMPLES_DIR
 from app.database.db import get_db
 from app.version import VERSION
@@ -19,7 +19,9 @@ app.include_router(speakers.router, prefix="/api")
 app.include_router(recordings.router, prefix="/api")
 app.include_router(export.router, prefix="/api")
 app.include_router(logs.router, prefix="/api")
-app.include_router(update.router, prefix="/api")
+# v1.7: in-app updater disabled — it overwrote local changes with the
+# GitHub branch. app/api/update.py is kept but no longer mounted.
+app.include_router(queue.router, prefix="/api")
 app.include_router(summary.router, prefix="/api")
 
 

@@ -1,20 +1,29 @@
-fastapi>=0.110.0
-uvicorn[standard]>=0.27.0
-python-multipart>=0.0.9
-faster-whisper>=1.0.0
-pyannote.audio>=3.1.0
-speechbrain>=1.0.0
-torch>=2.1.0
-torchaudio>=2.1.0
-numpy>=1.24.0,<2.0.0
-scipy>=1.12.0
-python-dotenv>=1.0.0
-aiofiles>=23.2.0
-pydub>=0.25.1
-python-docx>=1.1.0
-mlx-whisper>=0.4.0
-mlx-lm>=0.20.0
-pywebview>=5.0.0
-pyobjc-core>=10.0
-pyobjc-framework-Cocoa>=10.0
-pyobjc-framework-WebKit>=10.0
+# Versiones fijadas = las instaladas y verificadas en el MacBook Pro M4 (dic 2026).
+# No usar ">=": una instalación nueva trajo torch/torchaudio/huggingface_hub
+# incompatibles con pyannote 3.4 y rompió la separación de voces.
+# app/core/audio_compat.py cubre las diferencias de torchaudio 2.9+ y
+# huggingface_hub 1.0+ con estas versiones.
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+python-multipart==0.0.34
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+pyannote.audio==3.4.0
+speechbrain==1.1.2
+torch==2.15.0
+torchaudio==2.11.1
+huggingface_hub==2.4.0
+numpy==1.26.4
+scipy==1.17.1
+soundfile==0.14.0
+python-dotenv==1.2.4
+aiofiles==25.1.0
+pydub==0.25.1
+python-docx==1.2.0
+mlx==0.32.4
+mlx-whisper==0.4.3
+mlx-lm==0.32.2
+pywebview==6.2.1
+pyobjc-core==13.0
+pyobjc-framework-Cocoa>=13.0
+pyobjc-framework-WebKit>=13.0

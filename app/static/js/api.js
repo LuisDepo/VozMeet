@@ -39,6 +39,14 @@ const API = {
   updateSpeaker(id, data)      { return this.request('PUT', `/api/speakers/${id}`, data); },
   deleteSpeaker(id)            { return this.request('DELETE', `/api/speakers/${id}`); },
 
+  getQueue()                   { return this.request('GET', '/api/queue'); },
+  queueAdd(data)               { return this.request('POST', '/api/queue/add', data); },
+  queueRemove(id)              { return this.request('POST', `/api/queue/${id}/remove`); },
+  queueClear()                 { return this.request('POST', '/api/queue/clear-finished'); },
+  queueReprocess(ids, language){ return this.request('POST', '/api/queue/reprocess', { recording_ids: ids, language }); },
+  getSettings()                { return this.request('GET', '/api/settings'); },
+  saveSettings(data)           { return this.request('POST', '/api/settings', data); },
+
   exportUrl(id, format)        { return `/api/export/${id}?format=${format}`; },
   sampleUrl(filename)          { return `/api/audio/sample/${filename}`; },
 

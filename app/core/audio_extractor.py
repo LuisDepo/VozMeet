@@ -40,6 +40,7 @@ def extract_audio(input_path: str | Path, output_name: str | None = None) -> dic
     cmd = [
         ffmpeg, "-y",
         "-i", str(input_path),
+        "-map", "0:a:0",
         "-ac", "1",
         "-ar", "16000",
         "-af", "loudnorm",
@@ -55,8 +56,15 @@ def extract_audio(input_path: str | Path, output_name: str | None = None) -> dic
     except subprocess.TimeoutExpired:
         raise RuntimeError("ffmpeg tardó demasiado al extraer el audio (timeout).")
     if result.returncode != 0:
+        err = result.stderr or ""
+        if err.count("Invalid data found") >= 3 or "Rematrix is needed" in err:
+            raise RuntimeError(
+                "El archivo está dañado: el audio no corresponde a su índice interno "
+                "(suele pasar con descargas incompletas o copias duplicadas). "
+                "Descárgalo de nuevo desde Teams/OneDrive y verifica que se reproduzca "
+                "completo.\n\nDetalle técnico:\n" + err[-800:])
         raise RuntimeError(
-            f"Error al extraer audio con ffmpeg:\n{(result.stderr or '')[-2000:]}"
+            f"Error al extraer audio con ffmpeg:\n{err[-2000:]}"
         )
 
     duration = _get_duration(output_path)
@@ -99,3 +107,41 @@ def _get_duration(wav_path: Path) -> float:
         except Exception:
             return 0.0
     return 0.0
+
+
+def quick_integrity_check(path: str | Path) -> str | None:
+    """Decode 4 s of audio at 10 %, 50 % and 90 % of the file (≈2–4 s total).
+    Returns an error message if the audio is clearly corrupted, else None.
+    Catches broken downloads before they sit in the queue."""
+    try:
+        ffmpeg = _find_bin("ffmpeg")
+    except RuntimeError:
+        return None
+    # Duration from `ffmpeg -i` (the app bundles ffmpeg but not ffprobe).
+    import re
+    duration = 0.0
+    try:
+        r = subprocess.run([ffmpeg, "-hide_banner", "-i", str(path)],
+                           capture_output=True, text=True, errors="replace", timeout=30)
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr or "")
+        if m:
+            duration = int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+    except Exception:
+        pass
+    if duration <= 0:
+        return None
+    bad_points = 0
+    for frac in (0.1, 0.5, 0.9):
+        try:
+            r = subprocess.run(
+                [ffmpeg, "-v", "error", "-ss", f"{duration * frac:.1f}", "-i", str(path),
+                 "-t", "4", "-map", "0:a:0", "-vn", "-f", "null", "-"],
+                capture_output=True, text=True, errors="replace", timeout=40)
+            if (r.stderr or "").count("Invalid data found") >= 5 or "Rematrix is needed" in (r.stderr or ""):
+                bad_points += 1
+        except Exception:
+            pass
+    if bad_points:
+        return (f"{Path(path).name} parece dañado (audio ilegible en {bad_points} de 3 puntos "
+                "revisados). Descárgalo de nuevo y verifica que se reproduzca completo.")
+    return None

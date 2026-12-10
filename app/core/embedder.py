@@ -13,6 +13,8 @@ def _get_classifier():
         # older releases keep it in speechbrain.pretrained. Support both so a
         # fresh arm64 install (which pulls current speechbrain) doesn't break
         # speaker matching with an ImportError.
+        from app.core.audio_compat import apply as _compat
+        _compat()  # must run before importing speechbrain (torchaudio 2.9+)
         try:
             from speechbrain.inference import EncoderClassifier
         except ImportError:
@@ -26,11 +28,12 @@ def _get_classifier():
 
 
 def get_embedding(audio_path: str | Path, start: float = 0.0, end: Optional[float] = None) -> np.ndarray:
-    import torchaudio
     import torch
+    from app.core.audio_compat import load_wav_tensor
 
-    audio_path = str(audio_path)
-    waveform, sr = torchaudio.load(audio_path)
+    # Read our own 16 kHz mono WAV (cached across speakers) — torchaudio.load
+    # needs torchcodec on torchaudio 2.9+ and failed here before.
+    waveform, sr = load_wav_tensor(str(audio_path))
 
     start_frame = max(0, int(start * sr))
     end_frame = int(end * sr) if end is not None else waveform.shape[1]
@@ -46,8 +49,8 @@ def get_embedding(audio_path: str | Path, start: float = 0.0, end: Optional[floa
         raise RuntimeError("segmento de audio vacío para embedding")
 
     if sr != 16000:
-        resampler = torchaudio.transforms.Resample(sr, 16000)
-        segment = resampler(segment)
+        import torchaudio
+        segment = torchaudio.functional.resample(segment, sr, 16000)
 
     if segment.shape[0] > 1:
         segment = segment.mean(dim=0, keepdim=True)

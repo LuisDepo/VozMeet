@@ -77,6 +77,65 @@ class VozMeetApi:
         except Exception as e:
             return {"ok": False, "error": str(e)}
 
+    # ── v1.7: native pickers (files are read in place, never copied) ────────
+    def pick_files(self) -> dict:
+        """Native multi-file picker. Returns {ok, files:[{path,name,size}]}."""
+        try:
+            import webview
+            if not _window:
+                return {"ok": False, "error": "Ventana no disponible"}
+            try:
+                paths = _native_open_panel(
+                    "Elige las grabaciones que quieres transcribir (hasta 12).",
+                    "Agregar", folder=False, multiple=True,
+                    extensions=["mp3", "mp4", "m4a", "wav", "MP3", "MP4", "M4A", "WAV"])
+            except Exception as ex:
+                _trace("native file panel unavailable, fallback: " + repr(ex))
+                result = _window.create_file_dialog(
+                    webview.FileDialog.OPEN,
+                    allow_multiple=True,
+                    file_types=("Audio y video (*.mp3;*.mp4;*.m4a;*.wav)",),
+                )
+                paths = _as_path_list(result)
+            return {"ok": True, "files": [_file_info(p) for p in paths]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def pick_output_folder(self) -> dict:
+        """Native folder picker, opened at the last chosen folder."""
+        try:
+            import webview
+            from app import settings as app_settings
+            if not _window:
+                return {"ok": False, "error": "Ventana no disponible"}
+            last = app_settings.load().get("last_output_dir") or ""
+            start = last if last and Path(last).is_dir() else str(Path.home() / "Documents")
+            try:
+                paths = _native_open_panel(
+                    "¿Dónde quieres guardar las transcripciones? Todos los archivos "
+                    "de esta cola se guardarán en la carpeta que elijas.",
+                    "Guardar aquí", folder=True, directory=start)
+            except Exception as ex:
+                _trace("native folder panel unavailable, fallback: " + repr(ex))
+                result = _window.create_file_dialog(webview.FileDialog.FOLDER, directory=start)
+                paths = _as_path_list(result)
+            if not paths:
+                return {"ok": False, "cancelled": True}
+            app_settings.update(last_output_dir=paths[0])
+            return {"ok": True, "path": paths[0]}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    def reveal_in_finder(self, path: str) -> dict:
+        try:
+            import subprocess
+            if path and Path(path).exists():
+                subprocess.run(["open", "-R", path], timeout=10)
+                return {"ok": True}
+            return {"ok": False, "error": "El archivo ya no existe."}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
     def restart_app(self) -> dict:
         """Close the webview window so the user can relaunch the app."""
         def _close():
@@ -115,6 +174,94 @@ class VozMeetApi:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+def _native_open_panel(message: str, prompt: str, folder: bool,
+                       multiple: bool = False, directory: str = "",
+                       extensions=None):
+    """macOS NSOpenPanel with a visible message and button label (pywebview's
+    dialog can't show either). Runs on the Cocoa main thread; the calling
+    js_api thread waits for the answer. Returns a list of paths ([] if
+    cancelled). Raises if AppKit isn't usable so callers can fall back."""
+    import AppKit
+    import Foundation
+    from PyObjCTools import AppHelper
+
+    done = threading.Event()
+    out = {"paths": [], "error": None}
+
+    def _show():
+        try:
+            panel = AppKit.NSOpenPanel.openPanel()
+            panel.setMessage_(message)
+            panel.setPrompt_(prompt)
+            panel.setCanChooseFiles_(not folder)
+            panel.setCanChooseDirectories_(folder)
+            panel.setCanCreateDirectories_(folder)
+            panel.setAllowsMultipleSelection_(multiple)
+            if extensions and not folder:
+                panel.setAllowedFileTypes_(list(extensions))
+            if directory and Path(directory).is_dir():
+                panel.setDirectoryURL_(Foundation.NSURL.fileURLWithPath_(directory))
+            AppKit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+            if panel.runModal() == AppKit.NSModalResponseOK:
+                out["paths"] = [str(u.path()) for u in panel.URLs()]
+        except Exception as e:
+            out["error"] = e
+        finally:
+            done.set()
+
+    AppHelper.callAfter(_show)
+    done.wait()
+    if out["error"]:
+        raise out["error"]
+    return out["paths"]
+
+
+def _as_path_list(result) -> list:
+    """pywebview dialogs return a tuple/list on some versions, a bare string on
+    others, None when cancelled."""
+    if not result:
+        return []
+    if isinstance(result, str):
+        return [result]
+    return [str(p) for p in result if p]
+
+
+def _file_info(path: str) -> dict:
+    p = Path(path)
+    try:
+        size = p.stat().st_size
+    except Exception:
+        size = 0
+    return {"path": str(p), "name": p.name, "size": size}
+
+
+def _register_native_drop():
+    """Give dropped files their real path (pywebview DOM events), so they're
+    read in place instead of being copied through the browser upload."""
+    try:
+        import json
+        from webview.dom import DOMEventHandler
+        zone = _window.dom.get_element("#drop-zone")
+        if zone is None:
+            return  # loading page, not the app
+
+        def _on_drop(e):
+            try:
+                files = (e.get("dataTransfer") or {}).get("files") or []
+                infos = [_file_info(f["pywebviewFullPath"])
+                         for f in files if f.get("pywebviewFullPath")]
+                if infos:
+                    _window.evaluate_js(f"Upload.addPaths({json.dumps(infos)})")
+            except Exception as ex:
+                _trace("native drop error: " + repr(ex))
+
+        zone.events.drop += DOMEventHandler(_on_drop, True, True)
+        _window.evaluate_js("window.__vmNativeDrop = true;")
+        _trace("native drop registered")
+    except Exception as ex:
+        _trace("native drop unavailable: " + repr(ex))
+
+
 def _configure_macos_app():
     try:
         from Foundation import NSBundle
@@ -151,12 +298,18 @@ def _is_processing() -> bool:
 
 
 def _on_closing():
-    if _is_processing():
+    queue_busy = False
+    try:
+        from app.core import queue_worker
+        queue_busy = queue_worker.is_running()
+    except Exception:
+        pass
+    if _is_processing() or queue_busy:
         import subprocess
         result = subprocess.run(
             ["osascript", "-e",
              "button returned of (display dialog "
-             "\"VozMeet está procesando una grabación.\\n\\n"
+             "\"VozMeet está procesando grabaciones.\\n\\n"
              "Si cierras ahora el proceso se interrumpirá.\\n"
              "Podrás reanudarlo desde el Historial.\" "
              "buttons {\"Cancelar\", \"Cerrar\"} "
@@ -407,6 +560,7 @@ def main():
             js_api=api,
         )
         _window.events.closing += _on_closing
+        _window.events.loaded += _register_native_drop
 
         def _navigate():
             time.sleep(0.5)

@@ -38,6 +38,9 @@
     <!-- Sidebar -->
     <nav class="app-sidebar" role="navigation" aria-label="Menú principal" style="display:flex;flex-direction:column;justify-content:space-between">
       <div>
+        <button class="sidebar-item" data-view="queue" id="nav-queue" aria-label="En proceso">
+          <span class="icon" aria-hidden="true">⚙️</span> En proceso <span class="vm-nav-badge hidden" id="nav-queue-badge"></span>
+        </button>
         <button class="sidebar-item active" data-view="upload" aria-label="Nueva grabación">
           <span class="icon" aria-hidden="true">➕</span> Nueva grabación
         </button>
@@ -48,41 +51,72 @@
           <span class="icon" aria-hidden="true">👥</span> Perfiles de voz
         </button>
       </div>
-      <div style="padding:12px 8px;border-top:1px solid var(--separator)">
-        <button class="sidebar-item" id="update-btn" style="font-size:12px;color:var(--text-tertiary)" aria-label="Actualizar VozMeet">
-          <span class="icon" aria-hidden="true">🔄</span> Actualizar VozMeet
-        </button>
-      </div>
     </nav>
 
     <!-- Main content -->
     <main class="app-content" role="main">
 
       <!-- ── View: Upload ─────────────────────────────── -->
-      <section id="view-upload" aria-label="Cargar grabación">
-        <div id="view-upload-inner" style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:70vh;gap:24px">
-          <div class="drop-zone" id="drop-zone" role="region" aria-label="Zona de arrastre de archivo">
+      <section id="view-upload" aria-label="Cargar grabaciones">
+        <div id="view-upload-inner" style="display:flex;flex-direction:column;align-items:center;gap:20px;padding:24px 0;max-width:760px;margin:0 auto">
+          <div class="drop-zone" id="drop-zone" role="region" aria-label="Zona de arrastre de archivos">
             <div class="drop-icon" aria-hidden="true">🎙️</div>
-            <div class="drop-title">Arrastra una grabación aquí</div>
-            <div class="drop-subtitle">MP3 · MP4 · M4A · WAV · Máximo 500 MB</div>
-            <button class="btn btn-secondary" id="select-file-btn" aria-label="Seleccionar archivo desde el disco">
-              Seleccionar archivo
+            <div class="drop-title">Arrastra grabaciones aquí</div>
+            <div class="drop-subtitle">MP3 · MP4 · M4A · WAV · Máximo 1000 MB por archivo · Hasta 12 en cola</div>
+            <button class="btn btn-secondary" id="select-file-btn" aria-label="Seleccionar archivos desde el disco">
+              Seleccionar archivos
             </button>
-            <input type="file" id="file-input" accept=".mp3,.mp4,.m4a,.wav" style="display:none" aria-hidden="true">
+            <input type="file" id="file-input" accept=".mp3,.mp4,.m4a,.wav" multiple style="display:none" aria-hidden="true">
           </div>
 
-          <div class="selected-file" id="selected-file" role="status" aria-live="polite">
-            <span style="font-size:24px" aria-hidden="true">🎵</span>
-            <div class="flex flex-col" style="flex:1;overflow:hidden">
-              <span class="selected-file-name" id="selected-file-name"></span>
-              <span class="selected-file-size" id="selected-file-size"></span>
+          <!-- Files chosen but not yet queued -->
+          <div id="staging" class="vm-panel hidden" aria-live="polite">
+            <div class="vm-panel-head">
+              <strong>Por procesar</strong>
+              <span class="text-tertiary" id="staging-count"></span>
+            </div>
+            <ul id="staging-list" class="vm-list"></ul>
+            <div class="vm-panel-foot">
+              <label class="text-tertiary" for="format-select" style="font-size:13px">Guardar como</label>
+              <select id="format-select" class="vm-select" aria-label="Formato del archivo de salida">
+                <option value="docx">Word (.docx)</option>
+                <option value="txt">Texto (.txt)</option>
+                <option value="md">Markdown (.md)</option>
+              </select>
+              <label class="text-tertiary" for="language-select" style="font-size:13px;margin-left:8px">Idioma</label>
+              <select id="language-select" class="vm-select" aria-label="Idioma de la reunión">
+                <option value="es">Español</option>
+                <option value="en">Inglés</option>
+              </select>
+              <span style="flex:1"></span>
+              <button class="btn btn-primary" id="process-btn" style="min-width:220px">Procesar →</button>
+            </div>
+            <div class="text-tertiary" id="process-hint" style="font-size:12px;padding:0 16px 12px;text-align:right">
+              Al procesar te preguntaré en qué carpeta guardar las transcripciones.
             </div>
           </div>
 
-          <button class="btn btn-primary hidden" id="process-btn" style="min-width:220px;font-size:16px;padding:14px 28px"
-            aria-label="Iniciar procesamiento de la grabación">
-            Procesar grabación →
-          </button>
+        </div>
+      </section>
+
+
+      <!-- ── View: Queue / En proceso (v1.7) ───────────── -->
+      <section id="view-queue" class="hidden" aria-label="En proceso" aria-live="polite">
+        <div style="max-width:820px;margin:0 auto;padding:8px 0 32px">
+          <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px">
+            <h2 style="margin:0">En proceso</h2>
+            <span class="text-tertiary" id="queue-summary"></span>
+            <span style="flex:1"></span>
+            <button class="btn btn-secondary btn-sm" onclick="showView('upload')">＋ Agregar grabaciones</button>
+            <button class="btn btn-ghost btn-sm" id="queue-clear-btn">Limpiar terminadas</button>
+          </div>
+          <div class="text-tertiary" id="queue-folder" style="font-size:13px;margin-bottom:12px"></div>
+          <div id="queue-empty" class="empty-state">
+            <div class="empty-state-icon">🎙️</div>
+            <div class="empty-state-title">No hay grabaciones en proceso</div>
+            <div class="empty-state-desc">Agrega grabaciones desde «Nueva grabación».</div>
+          </div>
+          <div id="queue-list" class="vm-cards"></div>
         </div>
       </section>
 
@@ -201,6 +235,7 @@
 <script src="/js/api.js"></script>
 <script src="/js/upload.js"></script>
 <script src="/js/process.js"></script>
+<script src="/js/queue.js"></script>
 <script src="/js/identify.js"></script>
 <script src="/js/transcript.js"></script>
 <script src="/js/app.js"></script>
