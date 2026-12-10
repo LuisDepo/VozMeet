@@ -7,7 +7,7 @@ struct VMBench: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vmbench",
         abstract: "Medición de motores para VozMeet 2.0 (Etapa 1).",
-        subcommands: [Models.self, PrepareCmd.self]
+        subcommands: [Models.self, PrepareCmd.self, CompareCmd.self, ScoreCmd.self]
     )
 }
 
@@ -65,6 +65,36 @@ struct PrepareCmd: AsyncParsableCommand {
             _ = try await Prepare.run(
                 recording: url, outputDir: URL(fileURLWithPath: (out as NSString).expandingTildeInPath),
                 workDir: URL(fileURLWithPath: work), windowSeconds: seconds) { print($0) }
+        }
+    }
+}
+
+struct CompareCmd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "compare", abstract: "Corre todos los motores sobre cada tramo y guarda las hipótesis.")
+    @Option(help: "Carpeta de trabajo.") var work: String = "work"
+    func run() async throws {
+        let base = URL(fileURLWithPath: work)
+        for dir in try FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil).sorted(by: { $0.path < $1.path })
+        where FileManager.default.fileExists(atPath: dir.appendingPathComponent("tramo.wav").path) {
+            print("→ \(dir.lastPathComponent)")
+            _ = try await Compare.run(meetingWork: dir) { print($0) }
+        }
+    }
+}
+
+struct ScoreCmd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "score", abstract: "Puntúa las hipótesis contra referencia.txt y escribe resultados.md.")
+    @Option(help: "Carpeta de trabajo.") var work: String = "work"
+    @Option(help: "Carpeta Medicion (con <reunión>/referencia.txt).") var out: String
+    @Option(help: "Nombre del archivo de referencia.") var reference: String = "referencia.txt"
+    func run() async throws {
+        let outURL = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+        let md = try Report.build(work: URL(fileURLWithPath: work), medicion: outURL, referenceName: reference)
+        print(md)
+        if reference == "referencia.txt" {
+            try md.write(to: outURL.appendingPathComponent("resultados.md"), atomically: true, encoding: .utf8)
         }
     }
 }

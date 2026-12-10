@@ -72,7 +72,8 @@ public enum Prepare {
                    Draft.hms(win.start), Draft.hms(win.end), win.overlapSeconds, win.speakers))
         let a = Int(win.start * audio.sampleRate), b = min(audio.samples.count, Int(win.end * audio.sampleRate))
         let clip = audio.samples[a..<b]
-        try TolerantAudioDecoder.writeWAV(clip, to: out.appendingPathComponent("tramo.wav"))
+        // Nunca sobrescribir lo que ya está en la carpeta de Luijorge (puede estar corrigiéndolo).
+        try TolerantAudioDecoder.writeWAV(clip, to: freeURL(out.appendingPathComponent("tramo.wav")))
         try TolerantAudioDecoder.writeWAV(clip, to: work.appendingPathComponent("tramo.wav"))
         let clipTurns = turns.compactMap { t -> SpeakerTurn? in
             guard t.end > win.start, t.start < win.end else { return nil }
@@ -111,7 +112,9 @@ public enum Prepare {
 
         """
         let text = Draft.render(words: words, labels: labels, header: header)
-        try text.write(to: out.appendingPathComponent("borrador.txt"), atomically: true, encoding: .utf8)
+        let draftURL = freeURL(out.appendingPathComponent("borrador.txt"))
+        try text.write(to: draftURL, atomically: true, encoding: .utf8)
+        if draftURL.lastPathComponent != "borrador.txt" { log("  (ya existía borrador.txt: el nuevo se guardó como \(draftURL.lastPathComponent))") }
 
         let report = Report(
             file: recording.lastPathComponent, declaredSeconds: audio.declaredSeconds, decodedSeconds: audio.seconds,
@@ -121,6 +124,19 @@ public enum Prepare {
         try writeJSON(report, to: work.appendingPathComponent("informe.json"))
         log(String(format: "  borrador: %d palabras, %d sin hablante, ASR %.1f s", report.words, report.unassignedWords, asrTime))
         return report
+    }
+
+    /// "x.txt" si no existe; si existe, "x (2).txt", "x (3).txt"… (regla de la v1: nunca sobrescribir).
+    public static func freeURL(_ url: URL) -> URL {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return url }
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        var n = 2
+        while true {
+            let c = url.deletingLastPathComponent().appendingPathComponent("\(base) (\(n)).\(ext)")
+            if !fm.fileExists(atPath: c.path) { return c }
+            n += 1
+        }
     }
 
     public static func writeJSON<T: Encodable>(_ value: T, to url: URL) throws {
