@@ -95,3 +95,17 @@ public struct RecordingResult: Codable, Sendable {
         return s.name ?? s.label
     }
 }
+
+extension Utterance {
+    enum CodingKeys: String, CodingKey { case speaker, start, end, text, overlapWith, unclear }
+    /// Lee también resultados guardados antes de existir `unclear`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        speaker = try c.decodeIfPresent(String.self, forKey: .speaker)
+        start = try c.decode(Double.self, forKey: .start)
+        end = try c.decode(Double.self, forKey: .end)
+        text = try c.decode(String.self, forKey: .text)
+        overlapWith = try c.decodeIfPresent([String].self, forKey: .overlapWith) ?? []
+        unclear = try c.decodeIfPresent(Bool.self, forKey: .unclear) ?? false
+    }
+}
