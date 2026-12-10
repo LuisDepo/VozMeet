@@ -17,7 +17,7 @@ struct Process: AsyncParsableCommand {
     @Option(help: "Mínimo de hablantes.") var minSpeakers: Int?
     @Option(help: "Máximo de hablantes.") var maxSpeakers: Int?
     @Option(help: "Carpeta donde guardar las transcripciones.") var out: String
-    @Option(help: "Formato: docx (por defecto), txt o md.") var format: String = "docx"
+    @Option(help: "Formato: md (por defecto), docx o txt.") var format: String = "md"
     @Option(parsing: .upToNextOption, help: "Asistentes (nombres de perfiles): limita la identificación y fija el número de voces.") var attendees: [String] = []
 
     func run() async throws {
@@ -26,7 +26,7 @@ struct Process: AsyncParsableCommand {
         opts.numSpeakers = speakers
         opts.minSpeakers = minSpeakers
         opts.maxSpeakers = maxSpeakers
-        let fmt = ExportFormat(rawValue: format) ?? .docx
+        let fmt = ExportFormat(rawValue: format) ?? .md
         let store = try ProfileStore()
         var att: Set<UUID>? = nil
         if !attendees.isEmpty {
@@ -161,6 +161,6 @@ struct Identify: AsyncParsableCommand {
             if let i = r.speakers.firstIndex(where: { $0.id == s.speakerId }) { r.speakers[i].name = s.name }
         }
         try ResultStore.save(r)
-        if let out { print(try TextExport.write(r, format: .docx, to: URL(fileURLWithPath: (out as NSString).expandingTildeInPath)).path) }
+        if let out { print(try TextExport.write(r, format: .md, to: URL(fileURLWithPath: (out as NSString).expandingTildeInPath)).path) }
     }
 }
