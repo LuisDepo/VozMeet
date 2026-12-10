@@ -18,6 +18,20 @@ public enum Cleanup {
         return t
     }
 
+    static let englishStop: Set<String> = ["the","you","that","this","what","with","and","is","are","it's","don't","i'm","of","to","thank","okay","yeah","gonna","was","for","my","so","can","like","but","be","he","she","they","we","have","just","really"]
+    static let spanishStop: Set<String> = ["el","la","que","de","y","en","los","las","un","una","es","no","por","para","con","se","lo","pero","como","más","sí","yo","usted","eso","esto","está"]
+
+    /// ¿La intervención parece de otro idioma (y la confianza es baja)?
+    public static func looksWrongLanguage(_ words: [Word], expected: TranscriptionLanguage) -> Bool {
+        let toks = words.map { $0.text.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+        guard !toks.isEmpty else { return false }
+        let foreign = expected == .es ? englishStop : spanishStop
+        let native = expected == .es ? spanishStop : englishStop
+        let f = toks.filter { foreign.contains($0) }.count, n = toks.filter { native.contains($0) }.count
+        let conf = words.map(\.confidence).reduce(0, +) / Float(words.count)
+        return f >= 1 && f > n && conf < 0.85
+    }
+
     static func norm(_ s: String) -> String {
         s.lowercased().unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : " " }.joined()
             .split(separator: " ").joined(separator: " ")

@@ -39,7 +39,8 @@ public enum Attribution {
     }
 
     /// Une palabras seguidas del mismo hablante (pausa < `maxPause`) en intervenciones.
-    public static func utterances(_ words: [Word], maxPause: Double = 1.5, maxLength: Double = 60) -> [Utterance] {
+    public static func utterances(_ words: [Word], maxPause: Double = 1.5, maxLength: Double = 60,
+                                  language: TranscriptionLanguage = .es) -> [Utterance] {
         var out: [Utterance] = []
         var cur: (spk: String?, start: Double, end: Double, words: [Word])? = nil
         func flush() {
@@ -53,7 +54,8 @@ public enum Attribution {
             _ = dur
             out.append(Utterance(
                 speaker: c.spk, start: c.start, end: c.end,
-                text: c.words.map(\.text).joined(separator: " "), overlapWith: overlap))
+                text: c.words.map(\.text).joined(separator: " "), overlapWith: overlap,
+                unclear: Cleanup.looksWrongLanguage(c.words, expected: language)))
         }
         for w in words {
             if let c = cur, c.spk == w.speaker, w.start - c.end < maxPause, w.end - c.start < maxLength {

@@ -25,6 +25,9 @@ public struct Utterance: Codable, Sendable, Equatable {
     public var text: String
     /// Hablantes que se superponen durante buena parte de la intervención (§5.4).
     public var overlapWith: [String]
+    /// Parakeet detecta el idioma por ventana y no se puede forzar: en tramos poco claros a veces
+    /// escribe en otro idioma. Se marca (no se borra) para revisarlo.
+    public var unclear: Bool = false
 }
 
 public struct SpeakerSegment: Codable, Sendable {

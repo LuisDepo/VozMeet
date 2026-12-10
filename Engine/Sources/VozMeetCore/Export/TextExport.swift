@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ExportFormat: String, Sendable, CaseIterable { case txt, md }
+public enum ExportFormat: String, Sendable, CaseIterable { case docx, txt, md }
 
 public enum TextExport {
     public static func render(_ r: RecordingResult, format: ExportFormat) -> String {
@@ -22,7 +22,7 @@ public enum TextExport {
             lines.append("")
         }
         for u in r.utterances {
-            var line = "[\(Format.hms(u.start))] \(r.label(for: u.speaker)): \(u.text)"
+            var line = "[\(Format.hms(u.start))] \(r.label(for: u.speaker)): \(u.unclear ? "[poco claro] " : "")\(u.text)"
             if !u.overlapWith.isEmpty {
                 line += " [varios hablando a la vez: \(u.overlapWith.map { r.label(for: $0) }.joined(separator: ", "))]"
             }
@@ -45,7 +45,11 @@ public enum TextExport {
                 url = dir.appendingPathComponent("\(stem) (\(n)).\(format.rawValue)"); n += 1
             }
         }
-        try render(r, format: format).write(to: url, atomically: true, encoding: .utf8)
+        if format == .docx {
+            try DocxExport.data(r).write(to: url, options: .atomic)
+        } else {
+            try render(r, format: format).write(to: url, atomically: true, encoding: .utf8)
+        }
         return url
     }
 }

@@ -146,7 +146,11 @@ public actor Pipeline {
         // 6. Atribución palabra por palabra, intervenciones y limpieza
         progress(.finishing, 0)
         Attribution.assign(&words, turns: turns)
-        let (utts, repeatRatio) = Cleanup.clean(Attribution.utterances(words), vocab: options.vocabulary)
+        let (utts, repeatRatio) = Cleanup.clean(Attribution.utterances(words, language: options.language), vocab: options.vocabulary)
+        let unclear = utts.filter(\.unclear).count
+        if unclear > 0 {
+            warnings.append("\(unclear) intervenciones poco claras quedaron marcadas [poco claro] (el modelo las escribió en otro idioma). Revísalas con el audio.")
+        }
         if utts.count >= 20, repeatRatio > 0.2 {
             warnings.append("Posible transcripción defectuosa: \(Int(repeatRatio * 100))% de líneas repetidas antes de limpiar.")
         }

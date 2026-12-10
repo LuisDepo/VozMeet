@@ -1,0 +1,54 @@
+import Foundation
+import Testing
+@testable import VozMeetCore
+
+private func w(_ t: String, _ s: Double, conf: Float = 1) -> Word {
+    Word(text: t, start: s, end: s + 0.3, confidence: conf, speaker: nil, alsoActive: [], recovered: false)
+}
+
+@Test func vocabularyFix() {
+    #expect(Cleanup.applyVocabulary("la conciliatura de hoy") == "la Consiliatura de hoy")
+}
+
+@Test func flagsLowConfidenceEnglishInSpanish() {
+    #expect(Cleanup.looksWrongLanguage([w("Okay", 0, conf: 0.4), w("thank", 1, conf: 0.5), w("you", 2, conf: 0.5)], expected: .es))
+    #expect(!Cleanup.looksWrongLanguage([w("okay", 0, conf: 0.9), w("entonces", 1), w("la", 2), w("reunión", 3)], expected: .es))
+}
+
+@Test func collapsesRepeatsAndPunctuation() {
+    let u = { (t: String, s: Double) in Utterance(speaker: "S1", start: s, end: s + 1, text: t, overlapWith: []) }
+    let (out, _) = Cleanup.clean([u("hola", 0), u("Hola.", 1), u("...", 2), u("adiós", 3)])
+    #expect(out.map(\.text) == ["hola", "adiós"])
+}
+
+@Test func wordAttributionPicksLargestOverlap() {
+    var words = [w("uno", 1.0), w("dos", 5.0)]
+    Attribution.assign(&words, turns: [Turn(speaker: "A", start: 0, end: 3), Turn(speaker: "B", start: 4, end: 8), Turn(speaker: "A", start: 4.9, end: 5.6)])
+    #expect(words[0].speaker == "A")
+    #expect(words[1].alsoActive.count == 1)
+}
+
+@Test func identifierAbstainsWhenAmbiguous() {
+    let a: [Float] = [1, 0, 0], b: [Float] = [0.99, 0.14, 0]
+    let fp = { (v: [Float]) in Fingerprint(vector: v, seconds: 60, fragments: 5, source: "t", createdAt: .now) }
+    let profiles = [VoiceProfile(id: UUID(), name: "A", fingerprints: [fp(a)], createdAt: .now),
+                    VoiceProfile(id: UUID(), name: "B", fingerprints: [fp(b)], createdAt: .now)]
+    let spk = SpeakerInfo(id: "S1", label: "Hablante 1", speechSeconds: 60, centroid: a, segments: [], name: nil)
+    let r = RecordingResult(id: UUID(), sourcePath: "", title: "t", meetingDate: nil, language: .es, durationSeconds: 60,
+        processedAt: .now, engine: "", words: [], utterances: [], speakers: [spk],
+        quality: QualityReport(declaredSeconds: 0, decodedSeconds: 0, badPackets: 0, speechSeconds: 0, uncoveredSpeechSeconds: 0,
+                               recoveredRegions: 0, recoveredWords: 0, repeatRatio: 0, warnings: []), timings: StageTimings())
+    #expect(Identifier.suggest(for: r, profiles: profiles).first?.name == nil)
+}
+
+@Test func meetingNameFromTeamsFile() {
+    let (t, d) = MeetingName.parse(URL(fileURLWithPath: "/x/Consiliatura 20-20261027_095115-Grabación de la reunión.mp4"))
+    #expect(t == "Consiliatura 20")
+    #expect(d != nil)
+}
+
+@Test func docxIsValidZip() {
+    let data = Zip.stored([("a.txt", Data("hola".utf8))])
+    #expect(data.prefix(4) == Data([0x50, 0x4B, 0x03, 0x04]))
+    #expect(Zip.crc32(Data("123456789".utf8)) == 0xCBF43926)
+}
