@@ -7,7 +7,7 @@ struct VMBench: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vmbench",
         abstract: "Medición de motores para VozMeet 2.0 (Etapa 1).",
-        subcommands: [Models.self]
+        subcommands: [Models.self, PrepareCmd.self]
     )
 }
 
@@ -38,5 +38,33 @@ struct Models: AsyncParsableCommand {
             }
         }
         if failures > 0 { throw ExitCode(1) }
+    }
+}
+
+struct PrepareCmd: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "prepare",
+        abstract: "Diariza, elige los 10 min con más superposición y genera el borrador a corregir.")
+
+    @Option(help: "Carpeta de salida para borradores y tramos (iCloud, Medicion).")
+    var out: String
+
+    @Option(help: "Carpeta de trabajo (JSON intermedios).")
+    var work: String = "work"
+
+    @Option(help: "Duración del tramo en segundos.")
+    var seconds: Double = 600
+
+    @Argument(help: "Grabaciones (solo se leen).")
+    var recordings: [String]
+
+    func run() async throws {
+        for path in recordings {
+            let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            print("→ \(url.lastPathComponent)")
+            _ = try await Prepare.run(
+                recording: url, outputDir: URL(fileURLWithPath: (out as NSString).expandingTildeInPath),
+                workDir: URL(fileURLWithPath: work), windowSeconds: seconds) { print($0) }
+        }
     }
 }
