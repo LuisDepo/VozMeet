@@ -26,6 +26,8 @@ public enum LanguageGuard {
         "an", "at", "on", "in", "or", "if", "yes", "well", "think", "know", "going", "get",
         "getting", "got", "thing", "little", "some", "somebody", "something", "that's", "it's", "let's",
         "we're", "you're", "they're", "i'll", "can't", "isn't", "wasn't", "because", "which", "who",
+        "perfect", "thanks", "sorry", "please", "right", "sure", "nice", "great", "fine", "cool", "exactly",
+        "everyone", "everybody", "people", "maybe", "already", "anyway", "actually", "probably",
         // portugués
         "não", "eu", "ela", "também", "isso", "você", "vai", "tá", "então", "muito", "obrigado",         "uma", "ele", "não", "há", "já", "cheguei",
         // alemán / holandés / escandinavo / finés
@@ -71,7 +73,8 @@ public enum LanguageGuard {
         switch expected {
         case .es:
             let f = toks.filter { foreignForSpanish.contains($0) }.count
-            let n = toks.filter { spanish.contains($0) }.count
+            // "no" existe en ambos idiomas: no cuenta como prueba de español.
+            let n = toks.filter { spanish.contains($0) && $0 != "no" }.count
             if f > n { return true }
             // Tramos cortos sin palabras funcionales: diccionario español del sistema.
             // Se ignoran nombres propios (mayúscula), números y muletillas.
@@ -106,7 +109,9 @@ public enum LanguageGuard {
         var out: [Range<Int>] = []
         var a = 0
         for i in words.indices where i > 0 {
-            if words[i].start - words[i - 1].end >= pause { out.append(a..<i); a = i }
+            let prev = words[i - 1].text
+            let sentenceEnd = prev.last.map { ".?!,;:".contains($0) } ?? false
+            if words[i].start - words[i - 1].end >= pause || sentenceEnd { out.append(a..<i); a = i }
         }
         if !words.isEmpty { out.append(a..<words.count) }
         return out

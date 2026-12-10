@@ -10,7 +10,8 @@ struct VozMeetApp: App {
         WindowGroup("VozMeet") {
             ContentView()
                 .environment(model)
-                .frame(minWidth: 880, minHeight: 560)
+                .frame(minWidth: 900, minHeight: 640)
+                .onAppear { delegate.attach(model) }
         }
         .commands {
             CommandGroup(replacing: .newItem) {
@@ -21,6 +22,21 @@ struct VozMeetApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var model: AppModel?
+    private var pending: [URL] = []
+
+    /// Grabaciones abiertas desde Finder ("Abrir con", ícono del Dock) antes o después de cargar la ventana.
+    @MainActor func attach(_ m: AppModel) {
+        model = m
+        if !pending.isEmpty { m.choose(pending); pending = [] }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            if let model { model.choose(urls) } else { pending += urls }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()

@@ -61,7 +61,15 @@ struct JobSetupRow: View {
             }
             Spacer()
             Button(job.attendees.isEmpty ? "Asistentes…" : "\(job.attendees.count) asistentes") { picking = true }
-                .popover(isPresented: $picking) { AttendeePicker(selection: $job.attendees).frame(width: 320, height: 380) }
+                .sheet(isPresented: $picking) {
+                    VStack(alignment: .leading) {
+                        Text("Asistentes de «\(job.title)»").font(.headline)
+                        AttendeePicker(selection: $job.attendees)
+                        HStack { Spacer(); Button("Listo") { picking = false }.keyboardShortcut(.defaultAction) }
+                    }
+                    .padding(14)
+                    .frame(width: 380, height: 460)
+                }
             Stepper(value: $job.people, in: 0...40) {
                 Text(job.people == 0 ? "Personas: auto" : "Personas: \(job.people)").monospacedDigit()
             }
@@ -82,13 +90,24 @@ struct AttendeePicker: View {
     var body: some View {
         VStack(alignment: .leading) {
             TextField("Buscar", text: $query).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-            List(filtered) { p in
-                Toggle(isOn: Binding(
-                    get: { selection.contains(p.id) },
-                    set: { on in if on { selection.append(p.id) } else { selection.removeAll { $0 == p.id } } })) {
-                    Text(p.name)
+            ScrollView { LazyVStack(alignment: .leading, spacing: 6) { ForEach(filtered) { p in
+                let on = selection.contains(p.id)
+                Button {
+                    if on { selection.removeAll { $0 == p.id } } else { selection.append(p.id) }
+                } label: {
+                    HStack {
+                        Image(systemName: on ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                        Text(p.name)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
                 }
-            }
+                .buttonStyle(.plain)
+                .accessibilityLabel(p.name)
+                .accessibilityValue(on ? "elegido" : "no elegido")
+            } }.padding(.vertical, 4) }
+            .background(.background, in: RoundedRectangle(cornerRadius: 6))
             HStack {
                 Text("\(selection.count) elegidos").foregroundStyle(.secondary)
                 Spacer()

@@ -4,10 +4,11 @@ import VozMeetCore
 struct HistoryView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: RecordingSummary.ID?
+    @State private var toRemove: RecordingSummary?
 
     var body: some View {
         Table(model.history, selection: $selection) {
-            TableColumn("Reunión") { s in Text(s.title) }
+            TableColumn("Reunión") { s in Text(s.title).help(s.title) }.width(min: 220, ideal: 300)
             TableColumn("Fecha") { s in Text(s.meetingDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "—") }
                 .width(110)
             TableColumn("Duración") { s in Text(Format.hms(s.durationSeconds)).monospacedDigit() }.width(80)
@@ -22,6 +23,8 @@ struct HistoryView: View {
                 Button("Identificar voces") { model.identifying = id }
                 Button("Mostrar en Finder") { model.showInFinder(s.outputPath) }.disabled(s.outputPath == nil)
                 Button("Reprocesar") { model.reprocess(s) }
+                Divider()
+                Button("Quitar del historial…") { toRemove = s }
             }
         } primaryAction: { ids in model.identifying = ids.first }
         .toolbar {
@@ -37,6 +40,12 @@ struct HistoryView: View {
             if model.history.isEmpty {
                 ContentUnavailableView("Sin reuniones procesadas", systemImage: "clock")
             }
+        }
+        .confirmationDialog("¿Quitar «\(toRemove?.title ?? "")» del historial?",
+                            isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } })) {
+            Button("Mover a la Papelera", role: .destructive) { if let s = toRemove { model.removeFromHistory(s) }; toRemove = nil }
+        } message: {
+            Text("Se mueven a la Papelera los datos de identificación de esta reunión. La transcripción exportada y la grabación original no se tocan.")
         }
         .navigationTitle("Historial")
     }

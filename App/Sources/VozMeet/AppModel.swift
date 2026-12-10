@@ -227,6 +227,14 @@ final class AppModel {
         startIfNeeded()
     }
 
+    /// Mueve a la Papelera (recuperable) los datos guardados de una reunión; no toca exportes ni originales.
+    func removeFromHistory(_ s: RecordingSummary) {
+        do {
+            try FileManager.default.trashItem(at: ResultStore.directory(for: s.id), resultingItemURL: nil)
+        } catch { errorMessage = error.localizedDescription }
+        refreshHistory()
+    }
+
     func showInFinder(_ path: String?) {
         guard let path else { return }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])

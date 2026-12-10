@@ -50,7 +50,7 @@ struct IdentifyView: View {
             }
         }
         .padding(20)
-        .frame(width: 820, height: 620)
+        .frame(minWidth: 760, idealWidth: 820, minHeight: 380, idealHeight: 540, maxHeight: .infinity)
         .task { await load() }
         .onDisappear { player?.stop() }
     }
@@ -166,7 +166,11 @@ struct VoiceRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Toggle("", isOn: $selected).labelsHidden().help("Marcar para unir")
+            Button { selected.toggle() } label: {
+                Image(systemName: selected ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            }
+            .buttonStyle(.borderless).help("Marcar para unir").accessibilityLabel("Marcar \(speaker.label) para unir")
             Button(action: play) { Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle.fill").font(.title2) }
                 .buttonStyle(.borderless).disabled(!canPlay).help("Escuchar esta voz")
             VStack(alignment: .leading, spacing: 4) {
