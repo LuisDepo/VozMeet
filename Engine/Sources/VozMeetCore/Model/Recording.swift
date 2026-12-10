@@ -82,6 +82,13 @@ public struct RecordingResult: Codable, Sendable {
     public var speakers: [SpeakerInfo]
     public var quality: QualityReport
     public var timings: StageTimings
+    /// Archivo exportado (se reescribe en su lugar al confirmar nombres, §6).
+    public var outputPath: String? = nil
+    public var outputFormat: ExportFormat? = nil
+    /// Perfiles elegidos como asistentes antes de procesar (§4.3).
+    public var attendees: [UUID]? = nil
+    /// Voces cuyo nombre ya confirmó el usuario (sus huellas se guardaron en los perfiles).
+    public var confirmedSpeakers: [String]? = nil
 
     public func label(for speaker: String?) -> String {
         guard let speaker, let s = speakers.first(where: { $0.id == speaker }) else { return "Hablante ?" }

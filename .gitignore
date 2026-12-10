@@ -18,3 +18,4 @@ Bench/work/
 *.p12
 # macOS
 .DS_Store
+dist/

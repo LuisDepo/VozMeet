@@ -1,0 +1,234 @@
+import AppKit
+import Foundation
+import Observation
+import VozMeetCore
+
+/// Una grabación en la cola.
+@Observable @MainActor
+final class Job: Identifiable {
+    enum Status: Equatable {
+        case waiting
+        case running(stage: String, fraction: Double)
+        case done
+        case failed(String)
+    }
+
+    let id = UUID()
+    let url: URL
+    var title: String
+    var attendees: [UUID] = []
+    /// Personas en la sala (0 = dejar que el motor lo decida).
+    var people: Int = 0
+    var language: TranscriptionLanguage = .es
+    var format: ExportFormat = .md
+    var outputDir: URL?
+    var status: Status = .waiting
+    var startedAt: Date?
+    var finishedAt: Date?
+    var resultID: UUID?
+    var outputURL: URL?
+    var warnings: [String] = []
+    var unnamedVoices = 0
+    /// Duración aproximada (la que declara el archivo; Teams a veces exagera).
+    var declaredSeconds: Double = 0
+    /// Si reemplaza el resultado de una grabación anterior (Reprocesar).
+    var replacing: UUID?
+
+    init(url: URL) {
+        self.url = url
+        title = MeetingName.parse(url).title
+    }
+
+    var isActive: Bool { if case .running = status { return true }; return false }
+}
+
+@Observable @MainActor
+final class AppModel {
+    static let maxQueue = 12
+
+    var jobs: [Job] = []
+    var history: [RecordingSummary] = []
+    var profiles: [VoiceProfile] = []
+    var modelsLoaded = false
+    var lastOutputDir: URL? {
+        didSet { UserDefaults.standard.set(lastOutputDir?.path, forKey: "lastOutputDir") }
+    }
+    var format: ExportFormat {
+        didSet { UserDefaults.standard.set(format.rawValue, forKey: "format") }
+    }
+    var language: TranscriptionLanguage {
+        didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
+    }
+    /// Archivos elegidos que esperan la hoja "Nueva cola".
+    var pendingSetup: [Job] = []
+    /// Resultado abierto para identificar voces.
+    var identifying: UUID?
+    var errorMessage: String?
+
+    private let pipeline = Pipeline()
+    private var runner: Task<Void, Never>?
+    let store: ProfileStore?
+
+    init() {
+        let d = UserDefaults.standard
+        format = ExportFormat(rawValue: d.string(forKey: "format") ?? "") ?? .md
+        language = TranscriptionLanguage(rawValue: d.string(forKey: "language") ?? "") ?? .es
+        lastOutputDir = d.string(forKey: "lastOutputDir").map { URL(fileURLWithPath: $0) }
+        store = try? ProfileStore()
+        profiles = store?.profiles.sorted { $0.name.localizedCompare($1.name) == .orderedAscending } ?? []
+        refreshHistory()
+    }
+
+    var isRunning: Bool { runner != nil }
+
+    func refreshHistory() { history = ResultStore.summaries() }
+
+    func refreshProfiles() {
+        profiles = store?.profiles.sorted { $0.name.localizedCompare($1.name) == .orderedAscending } ?? []
+    }
+
+    // MARK: Cola
+
+    /// Paso 1: el usuario elige archivos → hoja "Nueva cola" (asistentes, personas, formato).
+    func choose(_ urls: [URL]) {
+        let free = Self.maxQueue - jobs.filter { !isFinished($0) }.count - pendingSetup.count
+        let picked = urls.filter { ["mp4", "m4a", "mov", "wav", "mp3", "aac", "caf"].contains($0.pathExtension.lowercased()) }
+        if picked.count > free {
+            errorMessage = "La cola admite hasta \(Self.maxQueue) grabaciones. Se agregaron las primeras \(max(free, 0))."
+        }
+        for u in picked.prefix(max(free, 0)) {
+            let j = Job(url: u)
+            j.format = format
+            j.language = language
+            pendingSetup.append(j)
+        }
+    }
+
+    func isFinished(_ j: Job) -> Bool {
+        switch j.status { case .done, .failed: return true; default: return false }
+    }
+
+    /// Paso 2: carpeta de salida. Si la cola ya corre, va a la última carpeta elegida (§6).
+    func confirmSetup(askFolder: Bool) {
+        var dir = lastOutputDir
+        if askFolder || dir == nil {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.message = "¿Dónde quieres guardar las transcripciones? Todos los archivos de esta cola se guardarán en la carpeta que elijas."
+            panel.prompt = "Guardar aquí"
+            if let d = lastOutputDir { panel.directoryURL = d }
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            dir = url
+            lastOutputDir = url
+        }
+        for j in pendingSetup {
+            j.outputDir = dir
+            format = j.format
+            language = j.language
+            jobs.append(j)
+        }
+        pendingSetup = []
+        startIfNeeded()
+    }
+
+    func remove(_ j: Job) {
+        guard !j.isActive else { return }
+        jobs.removeAll { $0.id == j.id }
+    }
+
+    func clearFinished() { jobs.removeAll { isFinished($0) } }
+
+    func position(of j: Job) -> Int? {
+        let waiting = jobs.filter { $0.status == .waiting }
+        return waiting.firstIndex { $0.id == j.id }.map { $0 + 1 }
+    }
+
+    private func startIfNeeded() {
+        guard runner == nil else { return }
+        runner = Task { [weak self] in
+            await self?.runQueue()
+            self?.runner = nil
+        }
+    }
+
+    private func runQueue() async {
+        while let job = jobs.first(where: { $0.status == .waiting }) {
+            await run(job)
+        }
+    }
+
+    private func run(_ job: Job) async {
+        job.startedAt = Date()
+        job.status = .running(stage: "Cargando modelos…", fraction: 0)
+        do {
+            if !modelsLoaded { try await pipeline.loadModels(); modelsLoaded = true }
+            var opts = ProcessOptions()
+            opts.language = job.language
+            let n = job.people > 0 ? job.people : job.attendees.count
+            if n >= 2 {
+                // Con la sala conocida se evita que el motor junte varias personas en una voz.
+                opts.minSpeakers = max(2, n * 2 / 3)
+                opts.maxSpeakers = n + 2
+            }
+            let r0 = try await pipeline.process(job.url, options: opts) { stage, frac in
+                Task { @MainActor in job.status = .running(stage: stage.rawValue, fraction: frac) }
+            }
+            var r = r0
+            if let old = job.replacing { r.id = old }
+            r.attendees = job.attendees.isEmpty ? nil : job.attendees
+            if let store {
+                let att = job.attendees.isEmpty ? nil : Set(job.attendees)
+                let sugg = Identifier.suggest(for: r, profiles: store.profiles, attendees: att,
+                                              settings: .calibrated(withAttendees: att != nil))
+                for s in sugg { if let i = r.speakers.firstIndex(where: { $0.id == s.speakerId }) { r.speakers[i].name = s.name } }
+            }
+            var previous: URL? = nil
+            if let old = job.replacing, let prev = try? ResultStore.load(old), let p = prev.outputPath,
+               FileManager.default.fileExists(atPath: p), prev.outputFormat == job.format {
+                previous = URL(fileURLWithPath: p)
+            }
+            let dir = job.outputDir ?? lastOutputDir ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            let out = try TextExport.write(r, format: job.format, to: dir, replacing: previous)
+            r.outputPath = out.path
+            r.outputFormat = job.format
+            try ResultStore.save(r)
+            job.resultID = r.id
+            job.outputURL = out
+            job.warnings = r.quality.warnings
+            job.unnamedVoices = r.speakers.filter { s in s.name == nil && r.utterances.contains { $0.speaker == s.id } }.count
+            job.status = .done
+        } catch {
+            job.status = .failed(error.localizedDescription)
+        }
+        job.finishedAt = Date()
+        refreshHistory()
+    }
+
+    // MARK: Historial
+
+    func reprocess(_ s: RecordingSummary) {
+        let url = URL(fileURLWithPath: s.sourcePath)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            errorMessage = "No se encuentra la grabación original: \(url.path)"
+            return
+        }
+        let j = Job(url: url)
+        j.replacing = s.id
+        if let r = try? ResultStore.load(s.id) {
+            j.attendees = r.attendees ?? []
+            j.format = r.outputFormat ?? format
+            j.language = r.language
+            j.outputDir = r.outputPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+        }
+        jobs.append(j)
+        startIfNeeded()
+    }
+
+    func showInFinder(_ path: String?) {
+        guard let path else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+}

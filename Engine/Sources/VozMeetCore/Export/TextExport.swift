@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ExportFormat: String, Sendable, CaseIterable { case docx, txt, md }
+public enum ExportFormat: String, Codable, Sendable, CaseIterable { case md, docx, txt }
 
 public enum TextExport {
     public static func render(_ r: RecordingResult, format: ExportFormat) -> String {

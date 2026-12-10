@@ -62,3 +62,32 @@ private func w(_ t: String, _ s: Double, conf: Float = 1) -> Word {
     #expect(!LanguageGuard.isForeign("Camilo.", expected: .es))
     #expect(!LanguageGuard.isForeign("Okay,", expected: .es))
 }
+
+@Test func mergeVoicesAndLearnFingerprint() throws {
+    let emb: [Float] = (0..<256).map { Float($0 % 7) - 3 }
+    func spk(_ id: String, _ a: Double, _ b: Double) -> SpeakerInfo {
+        SpeakerInfo(id: id, label: "Hablante \(id)", speechSeconds: b - a, centroid: emb,
+                    segments: [SpeakerSegment(start: a, end: b, embedding: emb, clean: true)], name: nil)
+    }
+    var r = RecordingResult(
+        id: UUID(), sourcePath: "/x.mp4", title: "Prueba", meetingDate: nil, language: .es, durationSeconds: 20,
+        processedAt: Date(), engine: "test", words: [],
+        utterances: [Utterance(speaker: "A", start: 0, end: 5, text: "hola a todos", overlapWith: []),
+                     Utterance(speaker: "B", start: 5.5, end: 10, text: "sigo yo", overlapWith: [])],
+        speakers: [spk("A", 0, 5), spk("B", 5.5, 10)],
+        quality: QualityReport(declaredSeconds: 20, decodedSeconds: 20, badPackets: 0, speechSeconds: 10,
+                               uncoveredSpeechSeconds: 0, recoveredRegions: 0, recoveredWords: 0, repeatRatio: 0, warnings: []),
+        timings: StageTimings())
+    ResultEditing.merge(&r, voice: "B", into: "A")
+    #expect(r.speakers.count == 1)
+    #expect(r.utterances.count == 1)
+    #expect(r.utterances[0].text == "hola a todos sigo yo")
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("profiles-\(UUID()).json")
+    let store = try ProfileStore(url: url)
+    let n = try ResultEditing.confirm(&r, names: ["A": "Ana Pérez"], profiles: store)
+    #expect(n == 1)
+    #expect(store.find(name: "ana perez")?.fingerprints.count == 1)
+    // Guardar otra vez no duplica la huella.
+    #expect(try ResultEditing.confirm(&r, names: ["A": "Ana Pérez"], profiles: store) == 0)
+    try? FileManager.default.removeItem(at: url)
+}
