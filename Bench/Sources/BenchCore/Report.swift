@@ -14,15 +14,22 @@ public enum Report {
                 md += "## \(dir.lastPathComponent)\n\n_Sin \(referenceName) todavía._\n\n"
                 continue
             }
-            let ref = Scoring.parseReference(try String(contentsOf: refURL, encoding: .utf8))
+            let fullRef = Scoring.parseReference(try String(contentsOf: refURL, encoding: .utf8))
             var scores: [Scoring.Score] = []
+            var coverage = ""
             for f in try fm.contentsOfDirectory(at: hypDir, includingPropertiesForKeys: nil) where f.pathExtension == "json" {
                 let h = try JSONDecoder().decode(Compare.Hypothesis.self, from: Data(contentsOf: f))
-                scores.append(Scoring.score(h, reference: ref))
+                let (ref, spans) = Scoring.verifiedPortion(fullRef, total: h.audioSeconds)
+                let covered = spans.reduce(0) { $0 + $1.1 - $1.0 }
+                coverage = String(format: "Parte corregida (líneas con nombre real): %d de %d líneas, %@ de %@ del tramo (%@).\n\n",
+                                  ref.count, fullRef.count, Draft.hms(covered), Draft.hms(h.audioSeconds),
+                                  spans.map { "\(Draft.hms($0.0))–\(Draft.hms($0.1))" }.joined(separator: ", "))
+                guard !ref.isEmpty else { continue }
+                scores.append(Scoring.score(Scoring.restrict(h, to: spans), reference: ref))
             }
             scores.sort { $0.cpwer < $1.cpwer }
             all[dir.lastPathComponent] = scores
-            md += "## \(dir.lastPathComponent)\n\n"
+            md += "## \(dir.lastPathComponent)\n\n" + coverage
             md += "Referencia: \(scores.first?.refWords ?? 0) palabras, \(scores.first?.refSpeakers ?? 0) hablantes.\n\n"
             md += "| Sistema | WER | cpWER | WDER | Voces detectadas | Velocidad ASR | Velocidad diarización |\n|---|---:|---:|---:|---:|---:|---:|\n"
             for s in scores {

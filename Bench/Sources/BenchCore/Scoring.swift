@@ -46,9 +46,33 @@ public enum Scoring {
             guard let m = re.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
             func g(_ i: Int) -> String { ns.substring(with: m.range(at: i)) }
             let t = Double(Int(g(1))! * 3600 + Int(g(2))! * 60 + Int(g(3))!)
-            out.append(RefLine(time: t, speaker: g(4).trimmingCharacters(in: .whitespaces), text: g(5)))
+            let name = g(4).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "[]*")))
+            out.append(RefLine(time: t, speaker: name, text: g(5)))
         }
         return out
+    }
+
+    /// Corrección parcial: solo cuentan las líneas con nombre real (no "Hablante N"/"Hablante ?").
+    /// Devuelve esas líneas y los intervalos de tiempo que cubren (de su inicio al de la línea siguiente).
+    public static func verifiedPortion(_ ref: [RefLine], total: Double) -> (lines: [RefLine], spans: [(Double, Double)]) {
+        var lines: [RefLine] = []
+        var spans: [(Double, Double)] = []
+        for (i, l) in ref.enumerated() where !l.speaker.lowercased().hasPrefix("hablante") {
+            let end = i + 1 < ref.count ? max(ref[i + 1].time, l.time + 1) : total
+            lines.append(l)
+            if let last = spans.last, abs(last.1 - l.time) < 0.01 { spans[spans.count - 1].1 = end } else { spans.append((l.time, end)) }
+        }
+        return (lines, spans)
+    }
+
+    /// Recorta la hipótesis a los intervalos verificados (por el centro de cada palabra).
+    public static func restrict(_ h: Compare.Hypothesis, to spans: [(Double, Double)]) -> Compare.Hypothesis {
+        func inside(_ t: Double) -> Bool { spans.contains { t >= $0.0 && t < $0.1 } }
+        return Compare.Hypothesis(
+            system: h.system, asr: h.asr, diarizer: h.diarizer, asrSeconds: h.asrSeconds,
+            diarizerSeconds: h.diarizerSeconds, audioSeconds: h.audioSeconds,
+            words: h.words.filter { inside(($0.start + $0.end) / 2) },
+            turns: h.turns.filter { t in spans.contains { t.end > $0.0 && t.start < $0.1 } })
     }
 
     // MARK: Asignación óptima (Hungarian, minimiza costo)
