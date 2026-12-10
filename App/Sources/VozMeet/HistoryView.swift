@@ -1,53 +1,120 @@
 import SwiftUI
 import VozMeetCore
 
+/// Historial con el aspecto de la v1: una fila por reunión con Ver / TXT / MD / Word / Reprocesar / borrar.
 struct HistoryView: View {
     @Environment(AppModel.self) private var model
-    @State private var selection: RecordingSummary.ID?
     @State private var toRemove: RecordingSummary?
 
     var body: some View {
-        Table(model.history, selection: $selection) {
-            TableColumn("Reunión") { s in Text(s.title).help(s.title) }.width(min: 220, ideal: 300)
-            TableColumn("Fecha") { s in Text(s.meetingDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "—") }
-                .width(110)
-            TableColumn("Duración") { s in Text(Format.hms(s.durationSeconds)).monospacedDigit() }.width(80)
-            TableColumn("Voces") { s in
-                Text(s.voices == s.namedVoices ? "\(s.voices), todas con nombre" : "\(s.namedVoices) de \(s.voices) con nombre")
-                    .foregroundStyle(s.voices == s.namedVoices ? Color.secondary : Color.orange)
-            }.width(170)
-            TableColumn("Procesada") { s in Text(s.processedAt.formatted(date: .abbreviated, time: .shortened)) }.width(150)
-        }
-        .contextMenu(forSelectionType: RecordingSummary.ID.self) { ids in
-            if let id = ids.first, let s = model.history.first(where: { $0.id == id }) {
-                Button("Identificar voces") { model.identifying = id }
-                Button("Mostrar en Finder") { model.showInFinder(s.outputPath) }.disabled(s.outputPath == nil)
-                Button("Reprocesar") { model.reprocess(s) }
-                Divider()
-                Button("Quitar del historial…") { toRemove = s }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                PageTitle("Historial")
+                let running = model.jobs.filter { !model.isFinished($0) }
+                if !running.isEmpty {
+                    card {
+                        CardSectionHeader(text: "En proceso (\(running.count))", color: .blue)
+                        ForEach(running) { j in
+                            Divider()
+                            HStack(spacing: 14) {
+                                Text("🎙️").font(.system(size: 26))
+                                Text(j.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
+                                Spacer()
+                                Pill(text: j.isActive ? "Procesando" : "En cola", color: j.isActive ? .blue : .secondary)
+                                Button("Ver avance") { model.section = .processing }
+                            }
+                            .padding(.horizontal, 16).padding(.vertical, 12)
+                        }
+                    }
+                }
+                if model.history.isEmpty && running.isEmpty {
+                    ContentUnavailableView("Sin reuniones procesadas", systemImage: "list.clipboard",
+                                           description: Text("Las reuniones que proceses aparecerán aquí."))
+                        .padding(.top, 60)
+                } else if !model.history.isEmpty {
+                    card {
+                        CardSectionHeader(text: "Completadas (\(model.history.count))")
+                        ForEach(model.history) { s in
+                            Divider()
+                            HistoryRow(s: s, onRemove: { toRemove = s })
+                        }
+                    }
+                }
             }
-        } primaryAction: { ids in model.identifying = ids.first }
-        .toolbar {
-            ToolbarItemGroup {
-                Button("Identificar voces") { model.identifying = selection }.disabled(selection == nil)
-                Button("Reprocesar") {
-                    if let s = model.history.first(where: { $0.id == selection }) { model.reprocess(s) }
-                }.disabled(selection == nil)
-                Button { model.refreshHistory() } label: { Label("Actualizar", systemImage: "arrow.clockwise") }
-            }
+            .padding(24)
         }
-        .overlay {
-            if model.history.isEmpty {
-                ContentUnavailableView("Sin reuniones procesadas", systemImage: "clock")
-            }
-        }
+        .onAppear { model.refreshHistory() }
         .confirmationDialog("¿Quitar «\(toRemove?.title ?? "")» del historial?",
                             isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } })) {
             Button("Mover a la Papelera", role: .destructive) { if let s = toRemove { model.removeFromHistory(s) }; toRemove = nil }
         } message: {
             Text("Se mueven a la Papelera los datos de identificación de esta reunión. La transcripción exportada y la grabación original no se tocan.")
         }
-        .navigationTitle("Historial")
+    }
+
+    func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .background(.background, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.secondary.opacity(0.2)))
+    }
+}
+
+struct HistoryRow: View {
+    @Environment(AppModel.self) private var model
+    let s: RecordingSummary
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Text("🎙️").font(.system(size: 26))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.title).font(.system(size: 14, weight: .medium)).lineLimit(1).help(s.title)
+                Text(meta).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .frame(minWidth: 120, maxWidth: .infinity, alignment: .leading)
+            if s.namedVoices < s.voices {
+                Button { model.identifying = s.id } label: {
+                    Text("Nombrar voces (\(s.voices - s.namedVoices))").font(.system(size: 12, weight: .semibold))
+                }
+                .buttonStyle(.borderless).foregroundStyle(.orange)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(Color.orange.opacity(0.12), in: Capsule())
+                .help("Hay voces sin nombre: nómbralas para que se reconozcan en próximas reuniones")
+            } else {
+                Pill(text: "Listo")
+            }
+            HStack(spacing: 6) {
+                Button("Ver") { model.viewing = s.id }.buttonStyle(.borderedProminent)
+                Button("TXT") { model.export(s, as: .txt) }
+                Button("MD") { model.export(s, as: .md) }
+                Button("Word") { model.export(s, as: .docx) }
+                Button("Reprocesar") { model.reprocess(s) }
+                Button(role: .destructive, action: onRemove) { Image(systemName: "trash") }
+                    .buttonStyle(.borderedProminent).tint(.red).help("Quitar del historial")
+            }
+            .controlSize(.regular)
+            .fixedSize()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .contextMenu {
+            Button("Identificar voces") { model.identifying = s.id }
+            Button("Mostrar en Finder") { model.showInFinder(s.outputPath) }.disabled(s.outputPath == nil)
+        }
+    }
+
+    var meta: String {
+        let d = (s.meetingDate ?? s.processedAt).formatted(.dateTime.day().month(.defaultDigits).year())
+        var parts = [d, Self.short(s.durationSeconds), s.voices == 1 ? "1 voz" : "\(s.voices) voces"]
+        if let l = s.language { parts.append(l.displayName) }
+        if let p = s.processingSeconds, p > 0 { parts.append("⏱ \(Self.short(p)) proc.") }
+        return parts.joined(separator: " · ")
+    }
+
+    static func short(_ t: Double) -> String {
+        let s = Int(t.rounded())
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m" }
+        return "\(s / 3600)h \((s % 3600) / 60)m"
     }
 }
 
@@ -58,7 +125,13 @@ struct VoicesView: View {
     @State private var confirmMerge = false
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 14) {
+            PageTitle(title: "Perfiles de voz") {
+                Button("Unir personas") { confirmMerge = true }.disabled(selection.count != 2)
+                    .help("Selecciona dos personas (⌘-clic) que sean la misma")
+            }
+            Text("\(model.profiles.count) personas. Las huellas se aprenden al nombrar voces después de cada reunión.")
+                .foregroundStyle(.secondary)
             TextField("Buscar", text: $query).textFieldStyle(.roundedBorder).autocorrectionDisabled().frame(maxWidth: 300)
             Table(filtered, selection: $selection) {
                 TableColumn("Persona") { p in Text(p.name) }
@@ -67,10 +140,7 @@ struct VoicesView: View {
                 TableColumn("Origen") { p in Text(p.fingerprints.map(\.source).joined(separator: " · ")).lineLimit(1) }
             }
         }
-        .padding(12)
-        .toolbar {
-            Button("Unir personas") { confirmMerge = true }.disabled(selection.count != 2)
-        }
+        .padding(24)
         .confirmationDialog("¿Unir estas dos personas en una sola?", isPresented: $confirmMerge) {
             let ps = model.profiles.filter { selection.contains($0.id) }
             if ps.count == 2 {
@@ -78,7 +148,6 @@ struct VoicesView: View {
                 Button("Conservar «\(ps[1].name)»") { merge(ps[0], into: ps[1]) }
             }
         } message: { Text("Las huellas de ambas quedan en la persona que conserves. Se guarda copia de respaldo.") }
-        .navigationTitle("Voces guardadas")
     }
 
     var filtered: [VoiceProfile] {

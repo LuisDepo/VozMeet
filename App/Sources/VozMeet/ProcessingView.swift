@@ -6,31 +6,30 @@ struct ProcessingView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 16) {
+            PageTitle(title: "En proceso") {
+                if model.jobs.contains(where: { model.isFinished($0) }) {
+                    Button("Quitar terminadas") { model.clearFinished() }
+                }
+            }
             if model.jobs.isEmpty {
                 ContentUnavailableView {
-                    Label("Sin grabaciones en proceso", systemImage: "waveform")
+                    Label("Sin grabaciones en proceso", systemImage: "gearshape")
                 } description: {
-                    Text("Arrastra aquí las grabaciones de Teams o usa «Agregar grabaciones». Hasta \(AppModel.maxQueue) por cola.")
+                    Text("Agrega grabaciones en «Nueva grabación» o arrástralas a esta ventana. Hasta \(AppModel.maxQueue) por cola.")
                 } actions: {
-                    Button("Agregar grabaciones…") { pickFiles(model) }
+                    Button("Nueva grabación") { model.section = .newRecording }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 12) {
                         ForEach(model.jobs) { JobCard(job: $0) }
                     }
-                    .padding(16)
-                }
-                .toolbar {
-                    ToolbarItem {
-                        Button("Quitar terminadas") { model.clearFinished() }
-                            .disabled(!model.jobs.contains { model.isFinished($0) })
-                    }
                 }
             }
         }
-        .navigationTitle("En proceso")
+        .padding(24)
     }
 }
 

@@ -58,6 +58,9 @@ public struct RecordingSummary: Codable, Sendable, Identifiable, Hashable {
     public var voices: Int
     public var namedVoices: Int
     public var confirmed: Bool
+    public var language: TranscriptionLanguage?
+    public var processingSeconds: Double?
+    public var outputFormat: ExportFormat?
 
     public init(_ r: RecordingResult) {
         id = r.id; title = r.title; meetingDate = r.meetingDate; durationSeconds = r.durationSeconds
@@ -66,5 +69,6 @@ public struct RecordingSummary: Codable, Sendable, Identifiable, Hashable {
         voices = speaking.count
         namedVoices = speaking.filter { $0.name != nil }.count
         confirmed = !(r.confirmedSpeakers ?? []).isEmpty
+        language = r.language; processingSeconds = r.timings.total; outputFormat = r.outputFormat
     }
 }

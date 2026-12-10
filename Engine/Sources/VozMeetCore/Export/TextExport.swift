@@ -8,16 +8,15 @@ public enum TextExport {
         df.locale = Locale(identifier: "es_CO")
         df.dateFormat = "d 'de' MMMM 'de' yyyy, h:mm a"
         let date = r.meetingDate.map { df.string(from: $0) } ?? "—"
-        let names = r.speakers.filter { s in r.utterances.contains { $0.speaker == s.id } }.map { r.label(for: $0.id) }
         var lines: [String] = []
         if format == .md {
             lines += ["# \(r.title)", "", "- **Fecha:** \(date)", "- **Duración:** \(Format.hms(r.durationSeconds))",
-                      "- **Idioma:** \(r.language.displayName)", "- **Participantes:** \(names.joined(separator: ", "))"]
+                      "- **Idioma:** \(r.language.displayName)"]
             for w in r.quality.warnings { lines.append("- **Aviso:** \(w)") }
             lines.append("")
         } else {
             lines += [r.title, "Fecha: \(date)", "Duración: \(Format.hms(r.durationSeconds))",
-                      "Idioma: \(r.language.displayName)", "Participantes: \(names.joined(separator: ", "))"]
+                      "Idioma: \(r.language.displayName)"]
             for w in r.quality.warnings { lines.append("Aviso: \(w)") }
             lines.append("")
         }

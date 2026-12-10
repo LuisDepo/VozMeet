@@ -89,6 +89,8 @@ public struct RecordingResult: Codable, Sendable {
     public var attendees: [UUID]? = nil
     /// Voces cuyo nombre ya confirmó el usuario (sus huellas se guardaron en los perfiles).
     public var confirmedSpeakers: [String]? = nil
+    /// Copias en otros formatos pedidas desde el Historial (rutas); se pueden reescribir sin crear " (2)".
+    public var extraExports: [String]? = nil
 
     public func label(for speaker: String?) -> String {
         guard let speaker, let s = speakers.first(where: { $0.id == speaker }) else { return "Hablante ?" }

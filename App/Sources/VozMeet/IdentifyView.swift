@@ -133,6 +133,13 @@ struct IdentifyView: View {
             let out = try TextExport.write(r, format: fmt, to: dir, replacing: previous)
             r.outputPath = out.path
             r.outputFormat = fmt
+            // Las copias TXT/MD/Word pedidas desde el Historial también llevan los nombres nuevos.
+            for p in r.extraExports ?? [] where FileManager.default.fileExists(atPath: p) {
+                let u = URL(fileURLWithPath: p)
+                if let f = ExportFormat(rawValue: u.pathExtension) {
+                    _ = try? TextExport.write(r, format: f, to: u.deletingLastPathComponent(), replacing: u)
+                }
+            }
             try ResultStore.save(r)
             model.refreshProfiles()
             model.refreshHistory()

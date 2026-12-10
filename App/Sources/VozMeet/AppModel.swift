@@ -63,6 +63,9 @@ final class AppModel {
     var pendingSetup: [Job] = []
     /// Resultado abierto para identificar voces.
     var identifying: UUID?
+    /// Transcripción abierta en "Ver".
+    var viewing: UUID?
+    var section: Section = .processing
     var errorMessage: String?
 
     private let pipeline = Pipeline()
@@ -131,6 +134,7 @@ final class AppModel {
             jobs.append(j)
         }
         pendingSetup = []
+        section = .processing
         startIfNeeded()
     }
 
@@ -224,7 +228,30 @@ final class AppModel {
             j.outputDir = r.outputPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         }
         jobs.append(j)
+        section = .processing
         startIfNeeded()
+    }
+
+    /// TXT / MD / Word desde el Historial: escribe junto a la transcripción principal y la muestra en Finder.
+    func export(_ s: RecordingSummary, as fmt: ExportFormat) {
+        do {
+            var r = try ResultStore.load(s.id)
+            let main = r.outputPath.map { URL(fileURLWithPath: $0) }
+            let dir = main?.deletingLastPathComponent() ?? lastOutputDir
+                ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+            let fm = FileManager.default
+            var previous: URL?
+            if let main, main.pathExtension == fmt.rawValue, fm.fileExists(atPath: main.path) { previous = main }
+            if previous == nil, let p = (r.extraExports ?? []).first(where: { $0.hasSuffix(".\(fmt.rawValue)") && fm.fileExists(atPath: $0) }) {
+                previous = URL(fileURLWithPath: p)
+            }
+            let url = try TextExport.write(r, format: fmt, to: dir, replacing: previous)
+            if url != main, !(r.extraExports ?? []).contains(url.path) {
+                r.extraExports = (r.extraExports ?? []) + [url.path]
+                _ = try ResultStore.save(r)
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch { errorMessage = "No se pudo exportar: \(error.localizedDescription)" }
     }
 
     /// Mueve a la Papelera (recuperable) los datos guardados de una reunión; no toca exportes ni originales.

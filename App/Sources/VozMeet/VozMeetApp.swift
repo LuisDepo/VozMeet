@@ -10,7 +10,7 @@ struct VozMeetApp: App {
         WindowGroup("VozMeet") {
             ContentView()
                 .environment(model)
-                .frame(minWidth: 900, minHeight: 640)
+                .frame(minWidth: 1080, minHeight: 640)
                 .onAppear { delegate.attach(model) }
         }
         .commands {
@@ -29,6 +29,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor func attach(_ m: AppModel) {
         model = m
         if !pending.isEmpty { m.choose(pending); pending = [] }
+        if let dir = ProcessInfo.processInfo.environment["VM_SNAPSHOT_DIR"] { snapshots(m, dir: dir) }
+    }
+
+    /// Solo para pruebas: dibuja cada sección a PNG (sirve aunque la pantalla esté bloqueada).
+    @MainActor private func snapshots(_ m: AppModel, dir: String) {
+        Task { @MainActor in
+            for s in Section.allCases {
+                m.section = s
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let v = NSApp.windows.first(where: { $0.isVisible })?.contentView,
+                      let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(s.id).png"))
+            }
+            if let id = m.history.first?.id {
+                m.viewing = id
+                try? await Task.sleep(for: .seconds(1.5))
+                if let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
+                   let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                    v.cacheDisplay(in: v.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/ver.png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
