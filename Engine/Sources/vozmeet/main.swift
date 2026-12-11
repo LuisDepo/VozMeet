@@ -6,7 +6,7 @@ import VozMeetCore
 struct VozMeetCLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "vozmeet", abstract: "Motor de VozMeet 2.0 (pruebas desde la terminal).",
-        subcommands: [Process.self, MigrateV1.self, Identify.self])
+        subcommands: [Process.self, MigrateV1.self, Identify.self, Notebook.self])
 }
 
 struct Process: AsyncParsableCommand {
@@ -162,5 +162,21 @@ struct Identify: AsyncParsableCommand {
         }
         try ResultStore.save(r)
         if let out { print(try TextExport.write(r, format: .md, to: URL(fileURLWithPath: (out as NSString).expandingTildeInPath)).path) }
+    }
+}
+
+struct Notebook: ParsableCommand {
+    static let configuration = CommandConfiguration(abstract: "Arma el paquete para NotebookLM con las reuniones del historial.")
+    @Option(help: "Carpeta donde guardar el paquete.") var out: String
+    @Option(help: "Solo reuniones de este año.") var year: Int?
+    @Option(help: "Máximo de palabras por archivo.") var maxWords: Int = NotebookExport.defaultMaxWords
+
+    func run() throws {
+        var rs = ResultStore.summaries().compactMap { try? ResultStore.load($0.id) }
+        if let year { rs = rs.filter { $0.meetingDate.map { Calendar.current.component(.year, from: $0) } == year } }
+        let s = try NotebookExport.write(rs, to: URL(fileURLWithPath: (out as NSString).expandingTildeInPath), maxWords: maxWords)
+        print("\(s.meetings) reuniones · \(s.words) palabras · \(s.files.count) archivos")
+        for f in s.files { print("  → \(f.path)") }
+        if !s.withUnnamed.isEmpty { print("  aviso: con voces sin nombre: \(s.withUnnamed.joined(separator: ", "))") }
     }
 }

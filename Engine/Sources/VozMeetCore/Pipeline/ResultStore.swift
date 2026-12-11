@@ -33,10 +33,10 @@ public enum ResultStore {
         var out: [RecordingSummary] = []
         for d in dirs {
             let sURL = d.appendingPathComponent("summary.json")
-            if let data = try? Data(contentsOf: sURL), let s = try? dec.decode(RecordingSummary.self, from: data) {
+            if let data = try? Data(contentsOf: sURL), let s = try? dec.decode(RecordingSummary.self, from: data), s.language != nil {
                 out.append(s)
             } else if let id = UUID(uuidString: d.lastPathComponent), let r = try? load(id) {
-                // Resultados anteriores al resumen: se crea una vez.
+                // Resultados anteriores al resumen (o a sus campos nuevos): se crea una vez.
                 let s = RecordingSummary(r)
                 let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
                 try? enc.encode(s).write(to: sURL, options: .atomic)

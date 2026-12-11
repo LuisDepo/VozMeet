@@ -9,7 +9,10 @@ struct HistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                PageTitle("Historial")
+                PageTitle(title: "Historial") {
+                    Button { model.showNotebook = true } label: { Label("Paquete NotebookLM…", systemImage: "books.vertical") }
+                        .controlSize(.large).disabled(model.history.isEmpty)
+                }
                 let running = model.jobs.filter { !model.isFinished($0) }
                 if !running.isEmpty {
                     card {
@@ -44,6 +47,7 @@ struct HistoryView: View {
             .padding(24)
         }
         .onAppear { model.refreshHistory() }
+        .sheet(isPresented: Binding(get: { model.showNotebook }, set: { model.showNotebook = $0 })) { NotebookSheet() }
         .confirmationDialog("¿Quitar «\(toRemove?.title ?? "")» del historial?",
                             isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } })) {
             Button("Mover a la Papelera", role: .destructive) { if let s = toRemove { model.removeFromHistory(s) }; toRemove = nil }
@@ -103,7 +107,7 @@ struct HistoryRow: View {
     }
 
     var meta: String {
-        let d = (s.meetingDate ?? s.processedAt).formatted(.dateTime.day().month(.defaultDigits).year())
+        let d = (s.meetingDate ?? s.processedAt).formatted(.dateTime.day().month(.defaultDigits).year().locale(Locale(identifier: "es_CO")))
         var parts = [d, Self.short(s.durationSeconds), s.voices == 1 ? "1 voz" : "\(s.voices) voces"]
         if let l = s.language { parts.append(l.displayName) }
         if let p = s.processingSeconds, p > 0 { parts.append("⏱ \(Self.short(p)) proc.") }

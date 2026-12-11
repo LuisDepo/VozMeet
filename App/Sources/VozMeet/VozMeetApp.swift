@@ -43,6 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 v.cacheDisplay(in: v.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(s.id).png"))
             }
+            m.section = .history
+            m.showNotebook = true
+            try? await Task.sleep(for: .seconds(1.5))
+            if let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
+               let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/notebook.png"))
+            }
+            m.showNotebook = false
+            try? await Task.sleep(for: .seconds(1))
             if let id = m.history.first?.id {
                 m.viewing = id
                 try? await Task.sleep(for: .seconds(1.5))

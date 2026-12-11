@@ -77,6 +77,7 @@ final class AppModel {
     /// Transcripción abierta en "Ver".
     var viewing: UUID?
     var section: Section = .processing
+    var showNotebook = false
     var errorMessage: String?
 
     private let pipeline = Pipeline()

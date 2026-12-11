@@ -117,3 +117,28 @@ private func w(_ t: String, _ s: Double, conf: Float = 1) -> Word {
     let s2 = Set(r.utterances.filter { $0.speaker == "S2" }.map(\.text))
     #expect(s1.count == 1 && s2.count == 1 && s1 != s2)
 }
+
+@Test func notebookPackageSplitsByWordsAndTagsUnnamed() {
+    func meeting(_ title: String, day: Int, lines: Int) -> RecordingResult {
+        let utts = (0..<lines).map { Utterance(speaker: $0 % 2 == 0 ? "S1" : "S2", start: Double($0) * 5, end: Double($0) * 5 + 4,
+                                               text: "uno dos tres cuatro cinco seis siete ocho nueve diez", overlapWith: []) }
+        var named = SpeakerInfo(id: "S1", label: "Hablante 1", speechSeconds: 10, centroid: [], segments: [], name: "Ana Pérez")
+        named.name = "Ana Pérez"
+        return RecordingResult(
+            id: UUID(), sourcePath: "/x.mp4", title: title,
+            meetingDate: Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: day)), language: .es,
+            durationSeconds: 100, processedAt: Date(), engine: "test", words: [], utterances: utts,
+            speakers: [named, SpeakerInfo(id: "S2", label: "Hablante 2", speechSeconds: 10, centroid: [], segments: [], name: nil)],
+            quality: QualityReport(declaredSeconds: 0, decodedSeconds: 0, badPackets: 0, speechSeconds: 0,
+                                   uncoveredSpeechSeconds: 0, recoveredRegions: 0, recoveredWords: 0, repeatRatio: 0, warnings: []),
+            timings: StageTimings())
+    }
+    let rs = [meeting("B", day: 9, lines: 300), meeting("A", day: 2, lines: 300), meeting("C", day: 20, lines: 300)]
+    let parts = NotebookExport.build(rs, maxWords: 12_000)
+    #expect(parts.count == 2)
+    #expect(parts[0].meetings == ["A", "B"])
+    #expect(parts.allSatisfy { $0.words <= 12_000 })
+    #expect(parts[0].text.contains("Ana Pérez: uno"))
+    #expect(parts[0].text.contains("Hablante 2 (sin identificar, A)"))
+    #expect(!parts[0].text.contains("Participantes"))
+}
