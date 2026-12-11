@@ -12,6 +12,14 @@ struct ProcessingView: View {
                     Button("Quitar terminadas") { model.clearFinished() }
                 }
             }
+            if let n = model.resumedNotice {
+                HStack {
+                    Label(n, systemImage: "arrow.clockwise.circle").foregroundStyle(.blue)
+                    Spacer()
+                    Button("Entendido") { model.resumedNotice = nil }.buttonStyle(.borderless)
+                }
+                .padding(10).background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+            }
             if model.jobs.isEmpty {
                 ContentUnavailableView {
                     Label("Sin grabaciones en proceso", systemImage: "gearshape")

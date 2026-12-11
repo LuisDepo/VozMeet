@@ -91,3 +91,29 @@ private func w(_ t: String, _ s: Double, conf: Float = 1) -> Word {
     #expect(try ResultEditing.confirm(&r, names: ["A": "Ana Pérez"], profiles: store) == 0)
     try? FileManager.default.removeItem(at: url)
 }
+
+@Test func splitVoiceSeparatesTwoPeople() {
+    let e1: [Float] = (0..<64).map { $0 < 32 ? 1 : 0 }
+    let e2: [Float] = (0..<64).map { $0 < 32 ? 0 : 1 }
+    var segs: [SpeakerSegment] = []
+    var utts: [Utterance] = []
+    for k in 0..<8 {
+        let a = Double(k) * 5, emb = k % 2 == 0 ? e1 : e2
+        segs.append(SpeakerSegment(start: a, end: a + 4, embedding: emb, clean: true))
+        utts.append(Utterance(speaker: "S1", start: a, end: a + 4, text: k % 2 == 0 ? "uno" : "dos", overlapWith: []))
+    }
+    var r = RecordingResult(
+        id: UUID(), sourcePath: "/x.mp4", title: "Prueba", meetingDate: nil, language: .es, durationSeconds: 40,
+        processedAt: Date(), engine: "test", words: [], utterances: utts,
+        speakers: [SpeakerInfo(id: "S1", label: "Hablante 1", speechSeconds: 32, centroid: e1, segments: segs, name: "Ana")],
+        quality: QualityReport(declaredSeconds: 40, decodedSeconds: 40, badPackets: 0, speechSeconds: 32,
+                               uncoveredSpeechSeconds: 0, recoveredRegions: 0, recoveredWords: 0, repeatRatio: 0, warnings: []),
+        timings: StageTimings())
+    let new = ResultEditing.split(&r, voice: "S1")
+    #expect(new == "S2")
+    #expect(r.speakers.count == 2)
+    #expect(r.speakers.allSatisfy { $0.name == nil })
+    let s1 = Set(r.utterances.filter { $0.speaker == "S1" }.map(\.text))
+    let s2 = Set(r.utterances.filter { $0.speaker == "S2" }.map(\.text))
+    #expect(s1.count == 1 && s2.count == 1 && s1 != s2)
+}

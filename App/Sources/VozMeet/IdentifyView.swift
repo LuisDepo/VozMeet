@@ -24,7 +24,7 @@ struct IdentifyView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(r.title).font(.title2.bold())
-                        Text("Escucha cada voz y escribe su nombre. Si dos voces son la misma persona, márcalas y pulsa «Unir».")
+                        Text("Escucha cada voz y escribe su nombre. Si dos voces son la misma persona, márcalas y pulsa «Unir». Si en una voz hablan dos personas, pulsa «Dividir».")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -35,7 +35,7 @@ struct IdentifyView: View {
                                  selected: Binding(get: { selected.contains(s.id) },
                                                    set: { if $0 { selected.insert(s.id) } else { selected.remove(s.id) } }),
                                  isPlaying: playing == s.id, canPlay: audio != nil,
-                                 play: { play(s) })
+                                 play: { play(s) }, split: { splitVoice(s) })
                     }
                 }
                 HStack {
@@ -105,6 +105,20 @@ struct IdentifyView: View {
         } catch { status = error.localizedDescription }
     }
 
+    func splitVoice(_ s: SpeakerInfo) {
+        guard var r = result else { return }
+        player?.stop(); playing = nil
+        guard let new = ResultEditing.split(&r, voice: s.id) else {
+            status = "\(s.label) no tiene suficiente voz para separarla en dos."
+            return
+        }
+        names[s.id] = ""; names[new] = ""
+        result = r
+        selected = []
+        let label = r.speakers.first { $0.id == new }?.label ?? "la nueva voz"
+        status = "\(s.label) se dividió en \(s.label) y \(label). Escucha cada una, nómbralas y pulsa «Guardar nombres»."
+    }
+
     func mergeSelected() {
         guard var r = result else { return }
         let ids = voices(r).map(\.id).filter { selected.contains($0) }
@@ -170,6 +184,7 @@ struct VoiceRow: View {
     let isPlaying: Bool
     let canPlay: Bool
     let play: () -> Void
+    let split: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -191,6 +206,9 @@ struct VoiceRow: View {
                 ForEach(samples, id: \.self) { Text("«\($0)»").font(.callout).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer()
+            Button(action: split) { Image(systemName: "arrow.triangle.branch") }
+                .buttonStyle(.borderless).help("Dividir: si en esta voz hablan dos personas, sepáralas")
+                .accessibilityLabel("Dividir \(speaker.label)")
             NameField(text: $name).frame(width: 240)
         }
         .padding(.vertical, 4)

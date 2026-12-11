@@ -42,6 +42,17 @@ final class Job: Identifiable {
     var isActive: Bool { if case .running = status { return true }; return false }
 }
 
+/// Grabación pendiente guardada en disco para retomar la cola si se cierra la app.
+struct QueuedJob: Codable {
+    var path: String
+    var attendees: [UUID]
+    var people: Int
+    var language: TranscriptionLanguage
+    var format: ExportFormat
+    var outputDir: String?
+    var replacing: UUID?
+}
+
 @Observable @MainActor
 final class AppModel {
     static let maxQueue = 12
@@ -80,6 +91,48 @@ final class AppModel {
         store = try? ProfileStore()
         profiles = store?.profiles.sorted { $0.name.localizedCompare($1.name) == .orderedAscending } ?? []
         refreshHistory()
+        restoreQueue()
+    }
+
+    // MARK: Cola persistente
+
+    private static let queueURL = VMPaths.appSupport.appendingPathComponent("queue.json")
+    /// Aviso en "En proceso" cuando se retomó una cola que quedó pendiente.
+    var resumedNotice: String?
+
+    /// Guarda las grabaciones que faltan (en cola o procesándose) para retomarlas al abrir.
+    func saveQueue() {
+        let pending = jobs.filter { !isFinished($0) }.map {
+            QueuedJob(path: $0.url.path, attendees: $0.attendees, people: $0.people, language: $0.language,
+                      format: $0.format, outputDir: $0.outputDir?.path, replacing: $0.replacing)
+        }
+        do {
+            if pending.isEmpty {
+                if FileManager.default.fileExists(atPath: Self.queueURL.path) { try FileManager.default.removeItem(at: Self.queueURL) }
+            } else {
+                try FileManager.default.createDirectory(at: VMPaths.appSupport, withIntermediateDirectories: true)
+                try JSONEncoder().encode(pending).write(to: Self.queueURL, options: .atomic)
+            }
+        } catch { NSLog("VozMeet: no se pudo guardar la cola: \(error)") }
+    }
+
+    private func restoreQueue() {
+        guard let data = try? Data(contentsOf: Self.queueURL),
+              let saved = try? JSONDecoder().decode([QueuedJob].self, from: data), !saved.isEmpty else { return }
+        var missing = 0
+        for q in saved {
+            let url = URL(fileURLWithPath: q.path)
+            guard FileManager.default.fileExists(atPath: url.path) else { missing += 1; continue }
+            let j = Job(url: url)
+            j.attendees = q.attendees; j.people = q.people; j.language = q.language; j.format = q.format
+            j.outputDir = q.outputDir.map { URL(fileURLWithPath: $0) }; j.replacing = q.replacing
+            jobs.append(j)
+        }
+        var notice = jobs.isEmpty ? "" : "Se retomó la cola que quedó pendiente al cerrar la app (\(jobs.count) grabaciones)."
+        if missing > 0 { notice += (notice.isEmpty ? "" : " ") + "\(missing) grabaciones ya no están en su carpeta y se omitieron." }
+        resumedNotice = notice.isEmpty ? nil : notice
+        saveQueue()
+        startIfNeeded()
     }
 
     var isRunning: Bool { runner != nil }
@@ -135,12 +188,14 @@ final class AppModel {
         }
         pendingSetup = []
         section = .processing
+        saveQueue()
         startIfNeeded()
     }
 
     func remove(_ j: Job) {
         guard !j.isActive else { return }
         jobs.removeAll { $0.id == j.id }
+        saveQueue()
     }
 
     func clearFinished() { jobs.removeAll { isFinished($0) } }
@@ -208,6 +263,7 @@ final class AppModel {
             job.status = .failed(error.localizedDescription)
         }
         job.finishedAt = Date()
+        saveQueue()
         refreshHistory()
     }
 
@@ -229,6 +285,7 @@ final class AppModel {
         }
         jobs.append(j)
         section = .processing
+        saveQueue()
         startIfNeeded()
     }
 
