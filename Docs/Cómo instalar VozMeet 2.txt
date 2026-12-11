@@ -1,0 +1,18 @@
+CÓMO INSTALAR VOZMEET 2 (Mac con chip Apple y macOS 27 o posterior)
+
+1. Arrastra «VozMeet 2» a la carpeta Aplicaciones (en esta misma ventana).
+   No reemplaza a la versión anterior de VozMeet: las dos pueden convivir.
+
+2. Ábrela con doble clic desde Aplicaciones. La primera vez macOS dirá que no puede
+   verificar la app (no está firmada con un certificado de pago de Apple).
+   Pulsa «Aceptar» o «Listo».
+
+3. Ve a  > Configuración del Sistema > Privacidad y seguridad, baja hasta el final
+   y pulsa «Abrir igualmente» junto a «VozMeet 2». Confirma con tu contraseña o Touch ID.
+   Esto se hace una sola vez.
+
+La primera grabación que proceses descargará los modelos de voz (unos 640 MB, una sola vez).
+Todo se procesa en tu Mac: las grabaciones nunca salen de él.
+
+Actualizaciones: VozMeet 2 revisa una vez al día si hay versión nueva y te pregunta antes de
+instalarla. También puedes buscarla en el menú VozMeet > Buscar actualizaciones…

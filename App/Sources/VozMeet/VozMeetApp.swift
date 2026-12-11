@@ -1,10 +1,13 @@
 import AppKit
+import Sparkle
 import SwiftUI
 
 @main
 struct VozMeetApp: App {
     @State private var model = AppModel()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    /// Actualizaciones automáticas (Sparkle): revisa una vez al día el appcast de GitHub.
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
 
     var body: some Scene {
         WindowGroup("VozMeet") {
@@ -14,6 +17,9 @@ struct VozMeetApp: App {
                 .onAppear { delegate.attach(model) }
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Buscar actualizaciones…") { updater.checkForUpdates(nil) }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Agregar grabaciones…") { pickFiles(model) }.keyboardShortcut("o")
             }

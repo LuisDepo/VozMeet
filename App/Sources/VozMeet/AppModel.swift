@@ -222,7 +222,8 @@ final class AppModel {
 
     private func run(_ job: Job) async {
         job.startedAt = Date()
-        job.status = .running(stage: "Cargando modelos…", fraction: 0)
+        job.status = .running(stage: VMPaths.modelsMissing
+            ? "Descargando modelos (solo la primera vez en este Mac, unos 640 MB)…" : "Cargando modelos…", fraction: 0)
         do {
             if !modelsLoaded { try await pipeline.loadModels(); modelsLoaded = true }
             var opts = ProcessOptions()
